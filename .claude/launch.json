@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "studyhub-server",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["index.js"],
+      "port": 5001,
+      "cwd": "server"
+    },
+    {
+      "name": "studyhub-client",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--host", "--port", "5173"],
+      "port": 5173,
+      "cwd": "client"
+    }
+  ]
+}

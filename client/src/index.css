@@ -1,0 +1,211 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+:root[data-theme='dark'] {
+  --cockpit-dark: 11 11 11;
+  --cockpit-panel: 18 18 18;
+  --cockpit-card: 22 22 22;
+  --cockpit-border: 255 255 255;
+  --cockpit-glow: 34 211 238;
+  --text-primary: 242 242 242;
+  --text-muted: 153 153 153;
+  --overlay: 255 255 255;
+  --scrollbar-thumb: 255 255 255;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'],
+.theme-light {
+  --cockpit-dark: 246 247 251;
+  --cockpit-panel: 255 255 255;
+  --cockpit-card: 255 255 255;
+  --cockpit-border: 15 23 42;
+  --cockpit-glow: 59 130 246;
+  --text-primary: 15 23 42;
+  --text-muted: 71 85 105;
+  --overlay: 15 23 42;
+  --scrollbar-thumb: 15 23 42;
+  color-scheme: light;
+}
+
+:root[data-theme='light'] .text-white,
+.theme-light .text-white { color: rgb(var(--text-primary)) !important; }
+:root[data-theme='light'] .text-gray-200,
+.theme-light .text-gray-200 { color: rgb(15 23 42 / 0.92) !important; }
+:root[data-theme='light'] .text-gray-300,
+.theme-light .text-gray-300 { color: rgb(15 23 42 / 0.82) !important; }
+:root[data-theme='light'] .text-gray-400,
+.theme-light .text-gray-400 { color: rgb(71 85 105 / 0.92) !important; }
+:root[data-theme='light'] .text-gray-500,
+.theme-light .text-gray-500 { color: rgb(100 116 139 / 0.95) !important; }
+:root[data-theme='light'] .text-gray-600,
+.theme-light .text-gray-600 { color: rgb(100 116 139 / 0.95) !important; }
+:root[data-theme='light'] .border-white\/10,
+.theme-light .border-white\/10 { border-color: rgb(15 23 42 / 0.10) !important; }
+:root[data-theme='light'] .bg-white\/5,
+.theme-light .bg-white\/5 { background-color: rgb(15 23 42 / 0.03) !important; }
+:root[data-theme='light'] .bg-white\/10,
+.theme-light .bg-white\/10 { background-color: rgb(15 23 42 / 0.06) !important; }
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--scrollbar-thumb), 0.18) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgba(var(--scrollbar-thumb), 0.18);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(var(--scrollbar-thumb), 0.28);
+}
+
+body {
+  @apply bg-cockpit-dark min-h-screen;
+  color: rgb(var(--text-primary));
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Sans', sans-serif;
+}
+
+/* Hide scrollbar but keep scroll */
+.hide-scrollbar::-webkit-scrollbar { display: none; }
+.hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+@keyframes pageSlideIn {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-slide-in { animation: none !important; }
+}
+.page-slide-in {
+  animation: pageSlideIn 200ms ease-in-out;
+}
+
+/* Snap scroll for feed */
+.snap-feed {
+  scroll-snap-type: y mandatory;
+  overflow-y: scroll;
+  height: calc(100vh - 64px);
+}
+.snap-card {
+  scroll-snap-align: start;
+  min-height: calc(100vh - 64px);
+}
+
+/* Markdown in cards */
+.card-content h2 { @apply text-lg font-bold mt-3 mb-2 text-aviation-300; }
+.card-content h3 { @apply text-base font-semibold mt-2 mb-1 text-gray-200; }
+.card-content p { @apply mb-2 leading-relaxed text-gray-300 text-sm; }
+.card-content ul { @apply list-disc pl-5 mb-2 space-y-0.5 text-sm text-gray-300; }
+.card-content ol { @apply list-decimal pl-5 mb-2 space-y-0.5 text-sm text-gray-300; }
+.card-content strong { @apply font-bold text-white; }
+.card-content code { @apply bg-cockpit-panel px-1 py-0.5 rounded text-xs font-mono text-aviation-300; }
+.card-content blockquote { @apply border-l-2 border-aviation-500 pl-3 italic text-gray-400 my-2 text-sm; }
+
+/* Pulse animation */
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.3); }
+  50% { box-shadow: 0 0 0 8px rgba(0, 212, 255, 0); }
+}
+.pulse-glow { animation: pulse-glow 2s infinite; }
+
+/* ===== AIRCRAFT LOADING ANIMATION ===== */
+.aircraft-loader {
+  position: relative;
+  width: 200px;
+  height: 120px;
+}
+
+/* Aircraft SVG */
+.aircraft-loader .plane {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: fly 2s ease-in-out infinite;
+  filter: drop-shadow(0 0 8px rgba(0, 212, 255, 0.4));
+}
+
+@keyframes fly {
+  0%, 100% { transform: translate(-50%, -50%) translateY(0px) rotate(0deg); }
+  25% { transform: translate(-50%, -50%) translateY(-8px) rotate(-2deg); }
+  50% { transform: translate(-50%, -50%) translateY(0px) rotate(0deg); }
+  75% { transform: translate(-50%, -50%) translateY(4px) rotate(1deg); }
+}
+
+/* Cloud puffs moving behind */
+.aircraft-loader .cloud {
+  position: absolute;
+  background: rgba(30, 64, 120, 0.3);
+  border-radius: 50%;
+  animation: drift 3s linear infinite;
+}
+.aircraft-loader .cloud:nth-child(1) { width: 40px; height: 16px; top: 30%; right: -40px; animation-delay: 0s; }
+.aircraft-loader .cloud:nth-child(2) { width: 30px; height: 12px; top: 60%; right: -30px; animation-delay: 1s; }
+.aircraft-loader .cloud:nth-child(3) { width: 50px; height: 14px; top: 45%; right: -50px; animation-delay: 0.5s; }
+
+@keyframes drift {
+  0% { transform: translateX(0); opacity: 0; }
+  10% { opacity: 0.6; }
+  90% { opacity: 0.6; }
+  100% { transform: translateX(-250px); opacity: 0; }
+}
+
+/* Contrail lines */
+.aircraft-loader .contrail {
+  position: absolute;
+  top: 52%;
+  right: 10%;
+  width: 0;
+  height: 2px;
+  background: linear-gradient(to left, rgba(0, 212, 255, 0.5), transparent);
+  border-radius: 1px;
+  animation: trail 2s ease-in-out infinite;
+}
+.aircraft-loader .contrail:nth-child(5) { top: 56%; animation-delay: 0.1s; }
+
+@keyframes trail {
+  0% { width: 0; opacity: 0; }
+  30% { width: 60px; opacity: 0.6; }
+  100% { width: 120px; opacity: 0; }
+}
+
+/* Loading text pulse */
+.loading-text {
+  animation: textPulse 1.5s ease-in-out infinite;
+}
+@keyframes textPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+/* Aviation gradient backgrounds */
+.bg-aviation-gradient {
+  background: linear-gradient(135deg, #0d1b2a 0%, #1b2838 50%, #0f2847 100%);
+}
+.bg-cockpit-gradient {
+  background: linear-gradient(180deg, #0d1b2a 0%, #060e1a 100%);
+}
+
+/* Runway-style progress bar */
+.runway-progress {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent 8px,
+    rgba(255,255,255,0.1) 8px,
+    rgba(255,255,255,0.1) 10px
+  );
+}

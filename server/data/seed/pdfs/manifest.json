@@ -1,0 +1,10 @@
+[
+  {
+    "_comment": "List your PDF URLs here. Run 'npm run seed-pdfs' to download + add to Feed.",
+    "_example": {
+      "url": "https://example.com/notes/mod3-electrical.pdf",
+      "module": "mod3",
+      "title": "Electrical Fundamentals Notes"
+    }
+  }
+]
