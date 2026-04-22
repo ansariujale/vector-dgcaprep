@@ -72,7 +72,7 @@ export default function ExamTracker() {
       <p className="text-sm text-gray-400 mb-6">Make sure the backend server is running on port 5001.</p>
       <div className="flex gap-3">
         <button onClick={() => fetchData(true)} className="px-5 py-2.5 bg-aviation-600 rounded-xl text-sm font-semibold hover:bg-aviation-500">Retry</button>
-        <button onClick={() => navigate('/')} className="px-5 py-2.5 bg-cockpit-panel rounded-xl text-sm font-semibold hover:bg-gray-700">Go Home</button>
+        <button onClick={() => navigate('/app')} className="px-5 py-2.5 bg-cockpit-panel rounded-xl text-sm font-semibold hover:bg-gray-700">Go Home</button>
       </div>
     </div>
   );
@@ -80,11 +80,11 @@ export default function ExamTracker() {
   const d = data;
 
   return (
-    <div className="pb-20">
+    <div className="min-h-screen pb-20 bg-cockpit-dark">
       {/* Header */}
-      <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-lg px-4 py-3 border-b border-cockpit-border lg:hidden">
+      <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-xl px-4 py-3 border-b border-cockpit-border lg:hidden">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/')}><ArrowLeft size={20} /></button>
+          <button onClick={() => navigate('/app')}><ArrowLeft size={20} /></button>
           <div>
             <h1 className="text-lg font-bold">DGCA Exam Tracker</h1>
             <p className="text-xs text-gray-500">Based on Aviator-Arif Roadmap</p>
@@ -92,27 +92,27 @@ export default function ExamTracker() {
         </div>
       </div>
 
-      <div className="p-4">
+      <div className="p-5">
         {/* Quick Action Buttons */}
-        <div className="flex gap-2 mb-3">
+        <div className="flex flex-wrap gap-2 mb-5">
           <button onClick={() => navigate('/study-plan')}
-            className="flex-1 py-2.5 bg-aviation-600/20 text-aviation-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-            <BookOpen size={14} /> Study Plan
+            className="px-4 py-2.5 bg-amber-500 text-black rounded-xl text-sm font-semibold inline-flex items-center gap-2 hover:bg-amber-400 transition-colors">
+            <BookOpen size={16} /> Study Plan
           </button>
           <button onClick={() => navigate('/answer-practice')}
-            className="flex-1 py-2.5 bg-emerald-600/20 text-emerald-400 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-            <Star size={14} /> Answer Practice
+            className="px-4 py-2.5 bg-cockpit-card border border-cockpit-border text-gray-200 rounded-xl text-sm font-semibold inline-flex items-center gap-2 hover:bg-white/10 transition-colors">
+            <Star size={16} className="text-gray-400" /> Answer Practice
           </button>
         </div>
 
         {/* Overall Progress */}
-        <div className="bg-gradient-to-r from-aviation-600/20 to-cockpit-glow/20 rounded-2xl p-5 border border-aviation-500/20">
+        <div className="bg-cockpit-card border border-cockpit-border rounded-2xl p-5 shadow-[0_10px_30px_rgba(0,0,0,0.16)]">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-aviation-200">Overall Preparation</h2>
-            <span className="text-2xl font-bold text-aviation-300">{d.overallProgress}%</span>
+            <h2 className="text-sm font-bold text-gray-200">Overall Preparation</h2>
+            <span className="text-2xl font-bold text-gray-200">{d.overallProgress}%</span>
           </div>
-          <div className="w-full bg-cockpit-panel rounded-full h-3 mb-3">
-            <div className="bg-gradient-to-r from-aviation-500 to-cockpit-glow h-3 rounded-full transition-all" style={{ width: `${d.overallProgress}%` }} />
+          <div className="w-full bg-white/10 rounded-full h-3 mb-3">
+            <div className="bg-amber-400 h-3 rounded-full transition-all" style={{ width: `${d.overallProgress}%` }} />
           </div>
           <div className="grid grid-cols-4 gap-2 mt-3">
             <MiniStat icon={BookOpen} value={`${d.completedModules}/${d.totalModules}`} label="Modules" />
@@ -124,14 +124,14 @@ export default function ExamTracker() {
 
         {/* Tips */}
         <button onClick={() => setShowTips(!showTips)}
-          className="w-full mt-3 flex items-center justify-between bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
+          className="w-full mt-4 flex items-center justify-between bg-amber-500/10 rounded-xl px-4 py-3 hover:bg-amber-500/15 transition-colors">
           <span className="flex items-center gap-2 text-xs font-semibold text-amber-400">
             <Lightbulb size={14} /> Study Tips & MCQ Strategy
           </span>
           {showTips ? <ChevronUp size={14} className="text-amber-400" /> : <ChevronDown size={14} className="text-amber-400" />}
         </button>
         {showTips && (
-          <div className="bg-cockpit-card rounded-xl p-4 mt-2 border border-cockpit-border space-y-3">
+          <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-4 mt-2 space-y-3">
             <div>
               <h3 className="text-xs font-bold text-aviation-300 mb-1.5">Study Approach</h3>
               {d.studyApproach.map((tip, i) => (
@@ -160,29 +160,29 @@ export default function ExamTracker() {
             const completed = mod.topics.filter(t => t.status === 'completed');
 
             return (
-              <div key={mod.id} className="bg-cockpit-card rounded-xl border border-cockpit-border overflow-hidden">
+              <div key={mod.id} className="bg-cockpit-card border border-cockpit-border rounded-xl overflow-hidden">
                 {/* Module Header */}
                 <button onClick={() => setExpandedMod(p => ({ ...p, [mod.id]: !p[mod.id] }))}
-                  className="w-full flex items-center gap-3 p-4 text-left">
+                  className="w-full flex items-center gap-3 p-4 text-left hover:bg-white/5 transition-colors">
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xs font-bold border ${
                     mod.status === 'completed' ? 'text-green-400 bg-green-500/10 border-green-500/20' :
                     mod.status === 'in_progress' ? 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20' :
-                    'text-gray-400 bg-cockpit-panel border-gray-700'
+                    'text-gray-400 bg-cockpit-panel border-cockpit-border'
                   }`}>
                     {mod.status === 'completed' ? <CheckCircle2 size={18} /> : `M${mod.number}`}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold truncate">Module {mod.number}: {mod.name}</p>
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] text-gray-500">{mod.category}</span>
-                      {completed.length > 0 && <span className="text-[10px] text-green-400">{completed.length} done</span>}
-                      {inProgress.length > 0 && <span className="text-[10px] text-yellow-400">{inProgress.length} studying</span>}
-                      {notStarted.length > 0 && <span className="text-[10px] text-gray-500">{notStarted.length} pending</span>}
+                      <span className="text-xs text-gray-500">{mod.category}</span>
+                      {completed.length > 0 && <span className="text-xs text-green-400">{completed.length} done</span>}
+                      {inProgress.length > 0 && <span className="text-xs text-yellow-400">{inProgress.length} studying</span>}
+                      {notStarted.length > 0 && <span className="text-xs text-gray-500">{notStarted.length} pending</span>}
                       <div className="flex-1 bg-cockpit-panel rounded-full h-1 max-w-[50px]">
                         <div className={`h-1 rounded-full ${mod.progress >= 80 ? 'bg-green-500' : mod.progress >= 40 ? 'bg-yellow-500' : 'bg-gray-600'}`}
                           style={{ width: `${mod.progress}%` }} />
                       </div>
-                      <span className="text-[10px] font-bold">{mod.progress}%</span>
+                      <span className="text-xs font-bold">{mod.progress}%</span>
                     </div>
                   </div>
                   {isExpanded ? <ChevronUp size={16} className="text-gray-500" /> : <ChevronDown size={16} className="text-gray-500" />}
@@ -192,10 +192,10 @@ export default function ExamTracker() {
                   <div className="px-4 pb-4 border-t border-cockpit-border pt-3">
                     {/* Core Books */}
                     <div className="mb-3">
-                      <p className="text-[10px] font-bold text-gray-500 uppercase mb-1">Core Books</p>
+                      <p className="text-xs font-bold text-gray-500 uppercase mb-1">Core Books</p>
                       <div className="flex flex-wrap gap-1">
                         {mod.coreBooks.map((book, i) => (
-                          <span key={i} className="px-2 py-0.5 bg-aviation-500/10 text-aviation-300 rounded text-[10px]">{book}</span>
+                          <span key={i} className="px-2 py-0.5 bg-white/5 text-gray-200 rounded text-xs">{book}</span>
                         ))}
                       </div>
                     </div>
@@ -204,7 +204,7 @@ export default function ExamTracker() {
                     <div className="flex gap-2 mb-4">
                       {['not_started', 'in_progress', 'completed'].map(s => (
                         <button key={s} onClick={() => updateModuleStatus(mod.id, s)}
-                          className={`flex-1 py-1.5 rounded-lg text-[10px] font-semibold ${
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-semibold ${
                             mod.status === s
                               ? s === 'completed' ? 'bg-green-600 text-white' : s === 'in_progress' ? 'bg-yellow-600 text-white' : 'bg-gray-600 text-white'
                               : 'bg-cockpit-panel text-gray-500'
@@ -219,9 +219,9 @@ export default function ExamTracker() {
                       <div className="mb-4">
                         <div className="flex items-center gap-2 mb-2">
                           <div className="w-2 h-2 rounded-full bg-yellow-500" />
-                          <p className="text-[10px] font-bold text-yellow-400 uppercase">In Progress ({inProgress.length})</p>
+                          <p className="text-xs font-bold text-yellow-400 uppercase">In Progress ({inProgress.length})</p>
                         </div>
-                        <div className="space-y-1.5 bg-yellow-500/5 rounded-lg p-2 border border-yellow-500/10">
+                        <div className="space-y-1.5 bg-yellow-500/5 rounded-lg p-2">
                           {inProgress.map(topic => (
                             <TopicRow key={topic.key} topic={topic} mod={mod} onOpen={openTopic} />
                           ))}
@@ -234,7 +234,7 @@ export default function ExamTracker() {
                       <div className="mb-4">
                         <div className="flex items-center gap-2 mb-2">
                           <div className="w-2 h-2 rounded-full bg-gray-500" />
-                          <p className="text-[10px] font-bold text-gray-400 uppercase">Not Started ({notStarted.length})</p>
+                          <p className="text-xs font-bold text-gray-400 uppercase">Not Started ({notStarted.length})</p>
                         </div>
                         <div className="space-y-1.5">
                           {notStarted.map(topic => (
@@ -249,9 +249,9 @@ export default function ExamTracker() {
                       <div className="mb-3">
                         <div className="flex items-center gap-2 mb-2">
                           <div className="w-2 h-2 rounded-full bg-green-500" />
-                          <p className="text-[10px] font-bold text-green-400 uppercase">Completed ({completed.length})</p>
+                          <p className="text-xs font-bold text-green-400 uppercase">Completed ({completed.length})</p>
                         </div>
-                        <div className="space-y-1.5 bg-green-500/5 rounded-lg p-2 border border-green-500/10">
+                        <div className="space-y-1.5 bg-green-500/5 rounded-lg p-2">
                           {completed.map(topic => (
                             <TopicRow key={topic.key} topic={topic} mod={mod} onOpen={openTopic} isCompleted />
                           ))}
@@ -262,7 +262,7 @@ export default function ExamTracker() {
                     {/* Quiz button */}
                     <button
                       onClick={() => navigate(`/quiz?topic=${encodeURIComponent(mod.name)}&subject=${encodeURIComponent(mod.name)}`)}
-                      className="w-full mt-2 py-2.5 bg-aviation-600/20 text-aviation-300 rounded-xl text-xs font-semibold hover:bg-aviation-600/30">
+                      className="w-full mt-2 py-2.5 bg-cockpit-panel border border-cockpit-border text-gray-200 rounded-xl text-sm font-semibold hover:bg-white/10 transition-colors">
                       Take Full Module Quiz
                     </button>
                   </div>
@@ -290,15 +290,15 @@ function TopicRow({ topic, mod, onOpen, isCompleted }) {
           {topic.name}
         </p>
         <div className="flex items-center gap-2 mt-0.5">
-          <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+          <span className={`text-xs px-1.5 py-0.5 rounded ${
             topic.importance === 'high' ? 'bg-red-500/10 text-red-400' :
             topic.importance === 'medium' ? 'bg-yellow-500/10 text-yellow-400' :
             'bg-cockpit-panel text-gray-500'
           }`}>
             {topic.importance === 'high' ? 'Most Asked' : topic.importance === 'medium' ? 'Some Qs' : 'Few Qs'}
           </span>
-          <span className="text-[10px] text-gray-600">{topic.source}</span>
-          <span className="text-[10px] text-aviation-400 ml-auto">double-tap to study</span>
+          <span className="text-xs text-gray-600">{topic.source}</span>
+          <span className="text-xs text-gray-500 ml-auto">double-tap to study</span>
         </div>
       </div>
       {topic.importance === 'high' && !isCompleted && (
@@ -311,9 +311,9 @@ function TopicRow({ topic, mod, onOpen, isCompleted }) {
 function MiniStat({ icon: Icon, value, label, color }) {
   return (
     <div className="text-center">
-      <Icon size={14} className={`${color || 'text-aviation-300'} mx-auto mb-1`} />
-      <p className="text-sm font-bold">{value}</p>
-      <p className="text-[10px] text-gray-500">{label}</p>
+      <Icon size={14} className={`${color || 'text-gray-400'} mx-auto mb-1`} />
+      <p className="text-sm font-bold text-gray-200">{value}</p>
+      <p className="text-xs text-gray-500">{label}</p>
     </div>
   );
 }

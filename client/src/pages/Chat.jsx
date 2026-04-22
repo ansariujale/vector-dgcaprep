@@ -143,7 +143,7 @@ export default function Chat() {
   const selectedModuleInfo = modules.find(m => m.id === selectedModule);
 
   return (
-    <div className="flex flex-col h-screen max-h-screen">
+    <div className="flex flex-col h-screen max-h-screen lg:h-[calc(100vh-80px)] lg:max-h-[calc(100vh-80px)] overflow-hidden">
       {/* Header */}
       <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-lg border-b border-cockpit-border px-4 py-3 shrink-0 lg:hidden">
         <div className="flex items-center justify-between mb-2">
@@ -212,15 +212,15 @@ export default function Chat() {
             <div className="w-16 h-16 rounded-full bg-gradient-to-br from-aviation-500/20 to-cockpit-glow/20 flex items-center justify-center mb-4">
               <MessageCircle size={28} className="text-aviation-300" />
             </div>
-            <h2 className="text-sm font-bold mb-1">Ask Your Doubts</h2>
+            <div className="text-base font-bold mb-1 text-gray-200 leading-tight">Ask Your Doubts</div>
             <p className="text-xs text-gray-500 text-center px-8 mb-5">
               Get answers based on your reference books — Jeppesen, EASA textbooks, AC 43.13 & more
             </p>
 
             {/* Quick questions */}
-            <div className="w-full space-y-1.5">
-              <p className="text-[10px] text-gray-600 uppercase font-bold px-1">Try asking:</p>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="w-full max-w-3xl mx-auto space-y-1.5">
+              <p className="text-[10px] text-gray-600 uppercase font-bold text-center">Try asking:</p>
+              <div className="flex flex-wrap justify-center gap-1.5">
                 {QUICK_QUESTIONS.map(q => (
                   <button
                     key={q}
@@ -308,8 +308,8 @@ export default function Chat() {
       </div>
 
       {/* Input bar */}
-      <div className="shrink-0 border-t border-cockpit-border bg-cockpit-dark/95 backdrop-blur-lg px-3 py-2 pb-20">
-        <div className="flex items-end gap-2">
+      <div className="shrink-0 border-t border-cockpit-border bg-cockpit-dark/95 backdrop-blur-lg px-3 py-2 pb-20 lg:pb-2">
+        <div className="flex items-start gap-2">
           <div className="flex-1 relative">
             <textarea
               ref={inputRef}
@@ -324,13 +324,22 @@ export default function Chat() {
               placeholder="Ask your doubt..."
               rows={1}
               className="w-full px-4 py-2.5 bg-cockpit-card border border-cockpit-border rounded-2xl text-sm outline-none resize-none max-h-24 focus:border-aviation-500"
-              style={{ minHeight: '40px' }}
+              style={{ minHeight: '44px' }}
             />
           </div>
           <button
+            type="button"
+            onClick={clearChat}
+            disabled={loading || messages.length === 0}
+            className="shrink-0 w-11 h-11 bg-cockpit-card border border-cockpit-border rounded-full flex items-center justify-center disabled:opacity-40 hover:border-red-500/40 hover:text-red-300 transition-colors"
+            title="Clear chat"
+          >
+            <Trash2 size={16} />
+          </button>
+          <button
             onClick={() => sendMessage()}
             disabled={loading || !input.trim()}
-            className="shrink-0 w-10 h-10 bg-aviation-600 rounded-full flex items-center justify-center disabled:opacity-40 hover:bg-aviation-500 transition-colors"
+            className="shrink-0 w-11 h-11 bg-aviation-600 rounded-full flex items-center justify-center disabled:opacity-40 hover:bg-aviation-500 transition-colors"
           >
             {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
           </button>

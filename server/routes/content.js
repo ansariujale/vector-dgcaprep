@@ -7,11 +7,26 @@ router.get('/', (req, res) => {
     const rows = db.prepare(`
       SELECT id, title, subject, content, notes, source, pdf_id, created_at, updated_at
       FROM content
+      WHERE deleted_at IS NULL
       ORDER BY datetime(created_at) DESC, id DESC
     `).all();
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: 'Failed to load content' });
+  }
+});
+
+router.get('/trash', (req, res) => {
+  try {
+    const rows = db.prepare(`
+      SELECT id, title, subject, content, notes, source, pdf_id, created_at, updated_at, deleted_at
+      FROM content
+      WHERE deleted_at IS NOT NULL
+      ORDER BY datetime(deleted_at) DESC, id DESC
+    `).all();
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load trash' });
   }
 });
 
@@ -49,6 +64,44 @@ router.post('/', (req, res) => {
     res.status(201).json(row);
   } catch (err) {
     res.status(500).json({ error: 'Failed to save content' });
+  }
+});
+
+router.delete('/:id', (req, res) => {
+  try {
+    const id = Number(req.params?.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
+    const info = db.prepare(`UPDATE content SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`).run(id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Card not found' });
+    res.json({ ok: true, trashed: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete content' });
+  }
+});
+
+router.post('/:id/restore', (req, res) => {
+  try {
+    const id = Number(req.params?.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
+    const info = db.prepare(`UPDATE content SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL`).run(id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Card not found' });
+    res.json({ ok: true, restored: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to restore content' });
+  }
+});
+
+router.delete('/:id/purge', (req, res) => {
+  try {
+    const id = Number(req.params?.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
+    db.prepare('DELETE FROM user_likes WHERE card_id = ?').run(id);
+    db.prepare('DELETE FROM user_saves WHERE card_id = ?').run(id);
+    const info = db.prepare(`DELETE FROM content WHERE id = ?`).run(id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Card not found' });
+    res.json({ ok: true, purged: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to purge content' });
   }
 });
 

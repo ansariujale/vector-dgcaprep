@@ -1,12 +1,79 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import {
   ArrowLeft, Loader2, BookOpen, Plus, Trash2, Brain, ChevronDown, ChevronUp,
-  FileText, Sparkles, CheckCircle2, AlertTriangle
+  FileText, Sparkles, CheckCircle2, AlertTriangle, Tag
 } from 'lucide-react';
 
 const API = '/api';
+
+function SelectMenu({ value, onChange, placeholder, options, icon: Icon = Tag, disabled = false, size = 'sm' }) {
+  const wrapRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const selected = options.find(o => String(o.value) === String(value));
+  const btnClass = size === 'sm'
+    ? 'px-3 py-2 text-xs rounded-lg'
+    : 'px-4 py-3 text-base rounded-lg';
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      const el = wrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  return (
+    <div ref={wrapRef} className="relative w-full min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(v => !v)}
+        className={`w-full min-w-0 bg-cockpit-panel border border-gray-700 outline-none flex items-center justify-between gap-2 ${btnClass} ${
+          disabled ? 'opacity-50' : ''
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <Icon size={size === 'sm' ? 14 : 16} className="text-gray-500 shrink-0" />
+          <span className={`truncate ${selected ? 'text-gray-200' : 'text-gray-500'}`}>
+            {selected ? selected.label : (placeholder || 'Select...')}
+          </span>
+        </span>
+        <ChevronDown size={size === 'sm' ? 16 : 18} className={`text-gray-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <div className={`absolute left-0 right-0 mt-2 rounded-xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${open ? 'block' : 'hidden'}`}>
+        <div className="max-h-56 overflow-y-auto">
+          {options.map((o, idx) => (
+            <button
+              key={`${o.value}-${idx}`}
+              type="button"
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className={`w-full text-left px-3 py-2 hover:bg-[rgb(var(--overlay)/0.06)] ${
+                String(o.value) === String(value) ? 'bg-[rgb(var(--overlay)/0.05)]' : ''
+              }`}
+              title={o.label}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold text-gray-200 leading-snug whitespace-normal break-words">{o.label}</p>
+                {!!o.meta && <span className="text-[10px] text-gray-500 shrink-0">{o.meta}</span>}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function StudyMaterials() {
   const navigate = useNavigate();
@@ -66,9 +133,17 @@ export default function StudyMaterials() {
   };
 
   const deleteMaterial = async (id) => {
-    if (!confirm('Delete this study material?')) return;
+    const ok = await window.vectorConfirm?.({
+      title: 'Delete material?',
+      message: 'Are you sure you want to delete this study material?',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
     await fetch(`${API}/study-materials/${id}`, { method: 'DELETE' });
     fetchAll();
+    window.vectorToast?.({ variant: 'success', title: 'Deleted', message: 'Study material deleted.' });
   };
 
   const generateMcqs = async (material) => {
@@ -143,21 +218,33 @@ export default function StudyMaterials() {
         {showAddForm && (
           <div className="bg-cockpit-card rounded-xl border border-aviation-500/30 p-4 space-y-3">
             <h3 className="text-sm font-bold">Add Study Material</h3>
-            <select value={matModule} onChange={e => setMatModule(e.target.value)}
-              className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-              <option value="">Select Module *</option>
-              {modules.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
+            <SelectMenu
+              value={matModule}
+              onChange={setMatModule}
+              placeholder="Select Module *"
+              options={[
+                { value: '', label: 'Select Module *' },
+                ...modules.map(m => ({ value: m.id, label: m.label, meta: m.short || '' })),
+              ]}
+              icon={BookOpen}
+              size="sm"
+            />
             <input type="text" value={matTitle} onChange={e => setMatTitle(e.target.value)}
               placeholder="Title (e.g., Ohm's Law Notes)"
               className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none" />
-            <select value={matType} onChange={e => setMatType(e.target.value)}
-              className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-              <option value="notes">Notes</option>
-              <option value="summary">Summary</option>
-              <option value="syllabus">Syllabus</option>
-              <option value="cheatsheet">Cheat Sheet</option>
-            </select>
+            <SelectMenu
+              value={matType}
+              onChange={setMatType}
+              placeholder="Type"
+              options={[
+                { value: 'notes', label: 'Notes' },
+                { value: 'summary', label: 'Summary' },
+                { value: 'syllabus', label: 'Syllabus' },
+                { value: 'cheatsheet', label: 'Cheat Sheet' },
+              ]}
+              icon={Tag}
+              size="sm"
+            />
             <textarea value={matContent} onChange={e => setMatContent(e.target.value)}
               placeholder="Paste your study content here (markdown supported)..."
               className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none resize-none h-40" />

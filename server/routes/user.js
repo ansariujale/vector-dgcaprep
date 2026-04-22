@@ -58,6 +58,7 @@ router.get('/saved', (req, res) => {
       SELECT c.id, c.title, c.subject, c.content, c.notes, c.source, c.pdf_id, c.created_at, c.updated_at
       FROM user_saves s
       JOIN content c ON c.id = s.card_id
+      WHERE c.deleted_at IS NULL
       ORDER BY datetime(s.created_at) DESC, s.id DESC
     `).all();
     res.json(rows);
@@ -72,6 +73,7 @@ router.get('/liked', (req, res) => {
       SELECT c.id, c.title, c.subject, c.content, c.notes, c.source, c.pdf_id, c.created_at, c.updated_at
       FROM user_likes l
       JOIN content c ON c.id = l.card_id
+      WHERE c.deleted_at IS NULL
       ORDER BY datetime(l.created_at) DESC, l.id DESC
     `).all();
     res.json(rows);

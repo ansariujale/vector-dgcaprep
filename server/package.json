@@ -1,7 +1,7 @@
 {
-  "name": "studyhub-server",
+  "name": "vector-server",
   "version": "1.0.0",
-  "description": "StudyHub DGCA Exam Preparation Backend",
+  "description": "Vector DGCA Exam Preparation Backend",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Upload, FileText, Download, Trash2, Search, Loader2, FolderOpen, Bookmark, Layers, BookOpen, Tag, CheckCircle2 } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 
 const API = '/api';
 
@@ -17,6 +18,8 @@ export default function Library() {
   const [tab, setTab] = useState('study');
   const [uploadModule, setUploadModule] = useState('');
   const [retagging, setRetagging] = useState(null);
+  const moduleWrapRef = useRef(null);
+  const [moduleOpen, setModuleOpen] = useState(false);
 
   const fetchAll = () => {
     setLoading(true);
@@ -38,10 +41,26 @@ export default function Library() {
 
   useEffect(fetchAll, []);
 
+  useEffect(() => {
+    if (!moduleOpen) return;
+    const onDown = (e) => {
+      const el = moduleWrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      setModuleOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [moduleOpen]);
+
   const handleUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    if (!uploadModule) { alert('Please select a Module first!'); e.target.value = ''; return; }
+    if (!uploadModule) {
+      window.vectorToast?.({ variant: 'info', title: 'Select module', message: 'Please select a Module first.' });
+      e.target.value = '';
+      return;
+    }
     setUploading(true);
     const formData = new FormData();
     formData.append('pdf', file);
@@ -71,9 +90,9 @@ export default function Library() {
       fetchAll();
     } catch (e) {
       if (e.name === 'AbortError') {
-        alert('Upload timed out. The PDF may be too large. Try a smaller file.');
+        window.vectorToast?.({ variant: 'error', title: 'Upload timed out', message: 'The PDF may be too large. Try a smaller file.' });
       } else {
-        alert('Upload failed: ' + (e.message || 'Unknown error'));
+        window.vectorToast?.({ variant: 'error', title: 'Upload failed', message: e.message || 'Upload failed.' });
       }
     }
     setUploading(false);
@@ -90,10 +109,18 @@ export default function Library() {
       });
       const data = await res.json();
       if (data.success) {
-        alert(`Combined ${data.originalCount} PDFs into 1! (${data.totalPages} pages)`);
+        window.vectorToast?.({
+          variant: 'success',
+          title: 'Merged',
+          message: `Combined ${data.originalCount} PDFs into 1 (${data.totalPages} pages).`,
+        });
         fetchAll();
-      } else { alert(data.error); }
-    } catch (e) { alert('Merge failed'); }
+      } else {
+        window.vectorToast?.({ variant: 'error', title: 'Merge failed', message: data.error || 'Merge failed.' });
+      }
+    } catch (e) {
+      window.vectorToast?.({ variant: 'error', title: 'Merge failed', message: 'Merge failed.' });
+    }
     setMerging(null);
   };
 
@@ -117,9 +144,17 @@ export default function Library() {
   };
 
   const deletePdf = async (id) => {
-    if (!confirm('Delete this PDF?')) return;
+    const ok = await window.vectorConfirm?.({
+      title: 'Delete PDF?',
+      message: 'Are you sure you want to delete this PDF?',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
     await fetch(`${API}/pdfs/${id}`, { method: 'DELETE' });
     fetchAll();
+    window.vectorToast?.({ variant: 'success', title: 'Deleted', message: 'PDF deleted.' });
   };
 
   const fmtSize = (b) => b < 1024 * 1024 ? (b / 1024).toFixed(0) + ' KB' : (b / (1024 * 1024)).toFixed(1) + ' MB';
@@ -130,17 +165,66 @@ export default function Library() {
   return (
     <div className="pb-20">
       <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-lg px-4 py-3 border-b border-cockpit-border lg:hidden">
-        <h1 className="text-xl font-bold mb-3">Library</h1>
+        <div className="flex items-start gap-3 mb-3">
+          <div className="h-12 w-12 rounded-2xl border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] flex items-center justify-center mt-1">
+            <BookOpen size={24} className="text-cockpit-glow" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold leading-[1.28]">Library</h1>
+            <p className="mt-1 text-base text-gray-500 leading-relaxed">Upload, merge, and study your PDFs in one place.</p>
+          </div>
+        </div>
 
         {/* Upload with Module selector */}
         <div className="bg-cockpit-card rounded-xl p-3 border border-cockpit-border mb-3">
           <p className="text-xs text-gray-400 mb-2 font-medium">Upload PDF - Select Module First</p>
           <div className="flex gap-2">
-            <select value={uploadModule} onChange={e => setUploadModule(e.target.value)}
-              className="flex-1 px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-              <option value="">Select Module...</option>
-              {modules.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
+            <div ref={moduleWrapRef} className="relative flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => setModuleOpen(v => !v)}
+                className="w-full min-w-0 px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none flex items-center justify-between gap-2"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Tag size={14} className="text-gray-500 shrink-0" />
+                  <span className="truncate text-gray-200">
+                    {uploadModule ? (modules.find(m => m.id === uploadModule)?.label || 'Selected module') : 'Select Module...'}
+                  </span>
+                </span>
+                <ChevronDown size={14} className={`text-gray-500 shrink-0 transition-transform ${moduleOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              <div className={`absolute left-0 right-0 mt-2 rounded-xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${moduleOpen ? 'block' : 'hidden'}`}>
+                <div className="max-h-56 overflow-y-auto">
+                  <button
+                    type="button"
+                    onClick={() => { setUploadModule(''); setModuleOpen(false); }}
+                    className={`w-full text-left px-3 py-2 text-xs font-semibold hover:bg-[rgb(var(--overlay)/0.06)] ${
+                      !uploadModule ? 'text-cockpit-glow' : 'text-gray-200'
+                    }`}
+                  >
+                    Select Module...
+                  </button>
+                  <div className="border-t border-cockpit-border" />
+                  {modules.map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => { setUploadModule(m.id); setModuleOpen(false); }}
+                      className={`w-full text-left px-3 py-2 hover:bg-[rgb(var(--overlay)/0.06)] ${
+                        uploadModule === m.id ? 'bg-[rgb(var(--overlay)/0.05)]' : ''
+                      }`}
+                      title={m.label}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-gray-200 leading-snug whitespace-normal break-words">{m.label}</p>
+                        {!!m.short && <span className="text-[10px] text-gray-500 shrink-0">{m.short}</span>}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
             <label className={`flex items-center gap-1.5 px-3 py-2 bg-aviation-600 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${uploading || !uploadModule ? 'opacity-50' : ''}`}>
               {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
               {uploading ? '...' : 'Upload'}
@@ -179,7 +263,7 @@ export default function Library() {
         ) : tab === 'study' ? (
           /* ===== STUDY PDFs (per module, merged) ===== */
           mergedPdfsList.length === 0 ? (
-            <EmptyState icon={BookOpen} title="No combined study PDFs yet"
+            <EmptyState title="No combined study PDFs yet"
               desc="Upload PDFs for the same module, then go to 'Merge' tab to combine them into one study PDF per module." />
           ) : mergedPdfsList.map(pdf => (
             <div key={pdf.id} className="bg-cockpit-card rounded-2xl border border-cockpit-border overflow-hidden">
@@ -245,7 +329,7 @@ export default function Library() {
         ) : tab === 'merge' ? (
           /* ===== MERGE TAB - grouped by module ===== */
           mergeGroups.length === 0 ? (
-            <EmptyState icon={Layers} title="No modules ready to merge"
+            <EmptyState title="No modules ready to merge"
               desc={unmergedPdfs.length > 0
                 ? "Your PDFs need module tags. Go to 'All' tab to tag them, or upload new PDFs with a module selected."
                 : "Upload 2+ PDFs for the same module to merge them."} />
@@ -277,7 +361,7 @@ export default function Library() {
         ) : (
           /* ===== ALL UNMERGED PDFs with retag option ===== */
           unmergedPdfs.length === 0 ? (
-            <EmptyState icon={FolderOpen} title="No individual PDFs"
+            <EmptyState title="No individual PDFs"
               desc="All PDFs have been merged. Upload new ones to see them here." />
           ) : unmergedPdfs.map(pdf => (
             <div key={pdf.id} className="bg-cockpit-card rounded-xl border border-cockpit-border overflow-hidden">
@@ -297,11 +381,11 @@ export default function Library() {
               <div className="border-t border-cockpit-border px-3 py-2 flex items-center gap-2">
                 <Tag size={12} className="text-gray-500 shrink-0" />
                 {retagging === pdf.id ? (
-                  <select onChange={e => { if (e.target.value) retagPdf(pdf.id, e.target.value); }}
-                    className="flex-1 px-2 py-1 bg-cockpit-panel rounded text-xs outline-none" autoFocus>
-                    <option value="">Select module...</option>
-                    {modules.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-                  </select>
+                  <RetagMenu
+                    modules={modules}
+                    onSelect={(id) => retagPdf(pdf.id, id)}
+                    onClose={() => setRetagging(null)}
+                  />
                 ) : (
                   <button onClick={() => setRetagging(pdf.id)}
                     className="text-xs text-aviation-300 hover:text-aviation-200">
@@ -317,6 +401,55 @@ export default function Library() {
   );
 }
 
+function RetagMenu({ modules, onSelect, onClose }) {
+  const wrapRef = useRef(null);
+  const [open, setOpen] = useState(true);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      const el = wrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      onClose?.();
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open, onClose]);
+
+  return (
+    <div ref={wrapRef} className="relative flex-1 min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        className="w-full min-w-0 px-2 py-1 bg-cockpit-panel rounded text-xs outline-none flex items-center justify-between gap-2 border border-cockpit-border"
+      >
+        <span className="truncate text-gray-200">Select module...</span>
+        <ChevronDown size={14} className={`text-gray-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <div className={`absolute left-0 right-0 mt-2 rounded-xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${open ? 'block' : 'hidden'}`}>
+        <div className="max-h-56 overflow-y-auto">
+          {modules.map(m => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => { onSelect?.(m.id); onClose?.(); }}
+              className="w-full text-left px-3 py-2 hover:bg-[rgb(var(--overlay)/0.06)]"
+              title={m.label}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold text-gray-200 leading-snug whitespace-normal break-words">{m.label}</p>
+                {!!m.short && <span className="text-[10px] text-gray-500 shrink-0">{m.short}</span>}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TabBtn({ active, onClick, label }) {
   return (
     <button onClick={onClick}
@@ -326,12 +459,25 @@ function TabBtn({ active, onClick, label }) {
   );
 }
 
-function EmptyState({ icon: Icon, title, desc }) {
+function EmptyState({ title, desc }) {
   return (
     <div className="text-center py-16">
-      <Icon size={40} className="mx-auto mb-3 text-gray-700" />
+      <VectorFullLogo className="mx-auto mb-4" />
       <p className="text-sm text-gray-400 font-medium">{title}</p>
       <p className="text-xs text-gray-600 mt-1 px-6">{desc}</p>
+    </div>
+  );
+}
+
+function VectorFullLogo({ className = '' }) {
+  return (
+    <div className={`inline-flex items-center gap-3 rounded-2xl border border-cockpit-border bg-cockpit-panel/70 px-4 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.2)] ${className}`}>
+      <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] text-cockpit-glow">
+        <svg width="24" height="21" viewBox="0 0 28 25" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M2.74273 10.4703H0.746094L6.50912 24.4928H8.27887C8.27887 24.4928 9.01775 17.104 14.2688 10.4703C20.7579 2.27257 27.7461 0.492798 27.7461 0.492798C27.7461 0.492798 19.578 1.89505 13.3612 8.31302C9.21444 12.0094 6.50912 19.4231 6.50912 19.4231L2.74273 10.4703Z" stroke="currentColor" />
+        </svg>
+      </span>
+      <span className="text-xl font-extrabold tracking-tight text-gray-200">Vector</span>
     </div>
   );
 }

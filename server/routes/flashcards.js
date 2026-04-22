@@ -7,6 +7,7 @@ router.get('/', (req, res) => {
     const rows = db.prepare(`
       SELECT id, front, back, module_id, topic, source, difficulty, times_reviewed, last_reviewed, ease_factor, next_review, created_at
       FROM flashcards
+      WHERE deleted_at IS NULL
       ORDER BY datetime(created_at) DESC, id DESC
     `).all();
     res.json(rows);
@@ -15,14 +16,28 @@ router.get('/', (req, res) => {
   }
 });
 
+router.get('/trash', (req, res) => {
+  try {
+    const rows = db.prepare(`
+      SELECT id, front, back, module_id, topic, source, difficulty, times_reviewed, last_reviewed, ease_factor, next_review, created_at, deleted_at
+      FROM flashcards
+      WHERE deleted_at IS NOT NULL
+      ORDER BY datetime(deleted_at) DESC, id DESC
+    `).all();
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load trash' });
+  }
+});
+
 router.get('/stats', (req, res) => {
   try {
-    const total = db.prepare('SELECT COUNT(1) AS c FROM flashcards').get().c || 0;
-    const mastered = db.prepare('SELECT COUNT(1) AS c FROM flashcards WHERE times_reviewed >= 5').get().c || 0;
+    const total = db.prepare(`SELECT COUNT(1) AS c FROM flashcards WHERE deleted_at IS NULL`).get().c || 0;
+    const mastered = db.prepare(`SELECT COUNT(1) AS c FROM flashcards WHERE deleted_at IS NULL AND times_reviewed >= 5`).get().c || 0;
     const dueToday = db.prepare(`
       SELECT COUNT(1) AS c
       FROM flashcards
-      WHERE next_review IS NULL OR datetime(next_review) <= datetime('now')
+      WHERE deleted_at IS NULL AND (next_review IS NULL OR datetime(next_review) <= datetime('now'))
     `).get().c || 0;
     res.json({ total, mastered, dueToday });
   } catch (err) {
@@ -35,7 +50,7 @@ router.get('/review', (req, res) => {
     const rows = db.prepare(`
       SELECT id, front, back, module_id, topic, source, difficulty, times_reviewed, last_reviewed, ease_factor, next_review, created_at
       FROM flashcards
-      WHERE next_review IS NULL OR datetime(next_review) <= datetime('now')
+      WHERE deleted_at IS NULL AND (next_review IS NULL OR datetime(next_review) <= datetime('now'))
       ORDER BY datetime(COALESCE(next_review, created_at)) ASC, id ASC
       LIMIT 50
     `).all();
@@ -73,10 +88,35 @@ router.delete('/:id', (req, res) => {
   try {
     const id = Number(req.params?.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
-    db.prepare('DELETE FROM flashcards WHERE id = ?').run(id);
-    res.json({ ok: true });
+    const info = db.prepare(`UPDATE flashcards SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`).run(id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Card not found' });
+    res.json({ ok: true, trashed: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete flashcard' });
+  }
+});
+
+router.post('/:id/restore', (req, res) => {
+  try {
+    const id = Number(req.params?.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
+    const info = db.prepare(`UPDATE flashcards SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL`).run(id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Card not found' });
+    res.json({ ok: true, restored: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to restore flashcard' });
+  }
+});
+
+router.delete('/:id/purge', (req, res) => {
+  try {
+    const id = Number(req.params?.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
+    const info = db.prepare(`DELETE FROM flashcards WHERE id = ?`).run(id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Card not found' });
+    res.json({ ok: true, purged: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to purge flashcard' });
   }
 });
 

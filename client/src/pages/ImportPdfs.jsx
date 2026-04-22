@@ -1,11 +1,78 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Search, Download, CheckCircle2, AlertTriangle,
-  FileText, Globe, Package, ExternalLink
+  FileText, Globe, Package, ExternalLink, ChevronDown, Tag
 } from 'lucide-react';
 
 const API = '/api';
+
+function SelectMenu({ value, onChange, placeholder, options, icon: Icon = Tag, disabled = false, size = 'sm' }) {
+  const wrapRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const selected = options.find(o => String(o.value) === String(value));
+  const btnClass = size === 'sm'
+    ? 'px-3 py-2 text-xs rounded-lg'
+    : 'px-4 py-3 text-base rounded-lg';
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      const el = wrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  return (
+    <div ref={wrapRef} className="relative w-full min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(v => !v)}
+        className={`w-full min-w-0 bg-cockpit-panel border border-gray-700 outline-none flex items-center justify-between gap-2 ${btnClass} ${
+          disabled ? 'opacity-50' : ''
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <Icon size={size === 'sm' ? 14 : 16} className="text-gray-500 shrink-0" />
+          <span className={`truncate ${selected ? 'text-gray-200' : 'text-gray-500'}`}>
+            {selected ? selected.label : (placeholder || 'Select...')}
+          </span>
+        </span>
+        <ChevronDown size={size === 'sm' ? 16 : 18} className={`text-gray-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <div className={`absolute left-0 right-0 mt-2 rounded-xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${open ? 'block' : 'hidden'}`}>
+        <div className="max-h-56 overflow-y-auto">
+          {options.map((o, idx) => (
+            <button
+              key={`${o.value}-${idx}`}
+              type="button"
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className={`w-full text-left px-3 py-2 hover:bg-[rgb(var(--overlay)/0.06)] ${
+                String(o.value) === String(value) ? 'bg-[rgb(var(--overlay)/0.05)]' : ''
+              }`}
+              title={o.label}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold text-gray-200 leading-snug whitespace-normal break-words">{o.label}</p>
+                {!!o.meta && <span className="text-[10px] text-gray-500 shrink-0">{o.meta}</span>}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ImportPdfs() {
   const navigate = useNavigate();
@@ -119,7 +186,7 @@ export default function ImportPdfs() {
               {importResult.failed > 0 && <span className="text-red-400"> · {importResult.failed} failed</span>}
             </p>
             <div className="flex gap-2 mt-3">
-              <button onClick={() => navigate('/')} className="flex-1 py-2 bg-aviation-600 rounded-lg text-xs font-semibold">
+              <button onClick={() => navigate('/app')} className="flex-1 py-2 bg-aviation-600 rounded-lg text-xs font-semibold">
                 View in Feed
               </button>
               <button onClick={reset} className="flex-1 py-2 bg-cockpit-panel rounded-lg text-xs font-semibold">
@@ -149,11 +216,17 @@ export default function ImportPdfs() {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <select value={moduleId} onChange={e => setModuleId(e.target.value)}
-                className="px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-                <option value="">No module</option>
-                {modules.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
+              <SelectMenu
+                value={moduleId}
+                onChange={setModuleId}
+                placeholder="No module"
+                options={[
+                  { value: '', label: 'No module' },
+                  ...modules.map(m => ({ value: m.id, label: m.label, meta: m.short || '' })),
+                ]}
+                icon={Package}
+                size="sm"
+              />
               <input type="text" value={subject} onChange={e => setSubject(e.target.value)}
                 placeholder="Subject tag (optional)"
                 className="px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none" />

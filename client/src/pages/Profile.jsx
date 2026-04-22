@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LineChart, Line, CartesianGrid, RadarChart,
@@ -9,21 +9,109 @@ import ReactMarkdown from 'react-markdown';
 import {
   Loader2, Clock, BookOpen, Brain, Target, Trophy, Flame,
   TrendingUp, AlertTriangle, CheckCircle2, PlayCircle, RotateCcw,
-  Heart, Bookmark, Activity, ChevronDown
+  Heart, Bookmark, Activity, ChevronDown, Trash2, LogOut, Settings, KeyRound, UserRound
 } from 'lucide-react';
 import AircraftLoader from '../components/AircraftLoader';
 import ConceptCard, { ConceptCardModal } from '../components/ConceptCard';
 
 const API = '/api';
+const VALID_PROFILE_TABS = new Set(['overview', 'time', 'topics', 'quiz', 'saved', 'liked', 'trash', 'activity', 'settings']);
+
+function getSessionId() {
+  try {
+    const v = localStorage.getItem('vector.session');
+    return v ? String(v) : '';
+  } catch {
+    return '';
+  }
+}
+
+function getUsers() {
+  try {
+    const raw = localStorage.getItem('vector.users');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function setUsers(users) {
+  try {
+    localStorage.setItem('vector.users', JSON.stringify(users));
+  } catch {}
+}
+
+function findCurrentUser(users, sessionId) {
+  if (!sessionId) return null;
+  const id = sessionId.toLowerCase();
+  return users.find(u => u && (String(u.username || '').toLowerCase() === id || String(u.email || '').toLowerCase() === id)) || null;
+}
+
+function passwordIssues(password) {
+  const issues = [];
+  if (password.length < 8) issues.push('At least 8 characters');
+  if (!/[A-Z]/.test(password)) issues.push('One uppercase letter');
+  if (!/[0-9]/.test(password)) issues.push('One number');
+  if (!/[^A-Za-z0-9]/.test(password)) issues.push('One special character');
+  return issues;
+}
+
+const LOCAL_TRASH_KEY = 'vector.localTrash';
+
+function readLocalTrash() {
+  try {
+    const raw = localStorage.getItem(LOCAL_TRASH_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalTrash(items) {
+  try {
+    localStorage.setItem(LOCAL_TRASH_KEY, JSON.stringify(items));
+  } catch {}
+}
+
+function removeLocalTrashById(id) {
+  if (id == null) return;
+  const items = readLocalTrash();
+  writeLocalTrash(items.filter(x => x && String(x.id) !== String(id)));
+}
+
+function mergeTrash(serverTrash) {
+  const local = readLocalTrash().map(x => ({ ...x, _local: true }));
+  const map = new Map();
+  (Array.isArray(serverTrash) ? serverTrash : []).forEach(c => {
+    if (!c) return;
+    map.set(String(c.id), { ...c, _local: false });
+  });
+  local.forEach(c => {
+    if (!c) return;
+    if (!map.has(String(c.id))) map.set(String(c.id), c);
+  });
+  return Array.from(map.values()).sort((a, b) => {
+    const da = new Date(a.deleted_at || a.deletedAt || 0).getTime();
+    const db = new Date(b.deleted_at || b.deletedAt || 0).getTime();
+    return db - da;
+  });
+}
 
 export default function Profile() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [data, setData] = useState(null);
   const [savedCards, setSavedCards] = useState([]);
   const [likedCards, setLikedCards] = useState([]);
   const [activityLog, setActivityLog] = useState([]);
+  const [trashedCards, setTrashedCards] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(() => {
+    const t = new URLSearchParams(location.search).get('tab');
+    return t && VALID_PROFILE_TABS.has(t) ? t : 'overview';
+  });
   const [expanded, setExpanded] = useState({});
   const [activeCard, setActiveCard] = useState(null);
 
@@ -59,21 +147,96 @@ export default function Profile() {
     } catch {}
   };
 
+  const refreshCollections = async () => {
+    try {
+      const [sv, lk, tr] = await Promise.all([
+        fetch(`${API}/user/saved`).then(r => r.json()).catch(() => []),
+        fetch(`${API}/user/liked`).then(r => r.json()).catch(() => []),
+        fetch(`${API}/content/trash`).then(r => r.json()).catch(() => []),
+      ]);
+      setSavedCards(Array.isArray(sv) ? sv : []);
+      setLikedCards(Array.isArray(lk) ? lk : []);
+      setTrashedCards(mergeTrash(tr));
+    } catch {}
+  };
+
+  const deleteCard = async (card) => {
+    const id = Number(card?.id);
+    if (!Number.isFinite(id)) return;
+    try {
+      await fetch(`${API}/content/${id}`, { method: 'DELETE' });
+    } catch {}
+    setActiveCard(null);
+    refreshCollections();
+  };
+
+  const restoreCard = async (cardOrId) => {
+    const card = cardOrId && typeof cardOrId === 'object' ? cardOrId : null;
+    const id = card ? card.id : cardOrId;
+    if (card?._local) {
+      removeLocalTrashById(id);
+      refreshCollections();
+      window.vectorToast?.({ variant: 'success', title: 'Restored', message: 'Card restored.' });
+      return;
+    }
+    try {
+      await fetch(`${API}/content/${id}/restore`, { method: 'POST' });
+      window.vectorToast?.({ variant: 'success', title: 'Restored', message: 'Card restored.' });
+    } catch {
+      window.vectorToast?.({ variant: 'error', title: 'Restore failed', message: 'Failed to restore.' });
+    }
+    refreshCollections();
+  };
+
+  const purgeCard = async (cardOrId) => {
+    const card = cardOrId && typeof cardOrId === 'object' ? cardOrId : null;
+    const id = card ? card.id : cardOrId;
+    const ok = await window.vectorConfirm?.({
+      title: 'Delete forever?',
+      message: 'Are you sure you want to delete this card permanently? This cannot be undone.',
+      confirmText: 'Delete forever',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    if (card?._local) {
+      removeLocalTrashById(id);
+      refreshCollections();
+      window.vectorToast?.({ variant: 'success', title: 'Deleted', message: 'Card deleted forever.' });
+      return;
+    }
+    try {
+      await fetch(`${API}/content/${id}/purge`, { method: 'DELETE' });
+      window.vectorToast?.({ variant: 'success', title: 'Deleted', message: 'Card deleted forever.' });
+    } catch {
+      window.vectorToast?.({ variant: 'error', title: 'Delete failed', message: 'Failed to delete.' });
+    }
+    refreshCollections();
+  };
+
   useEffect(() => {
     Promise.all([
       fetch(`${API}/analytics/report`).then(r => r.json()).catch(() => null),
       fetch(`${API}/user/saved`).then(r => r.json()).catch(() => []),
       fetch(`${API}/user/liked`).then(r => r.json()).catch(() => []),
       fetch(`${API}/user/activity`).then(r => r.json()).catch(() => []),
-    ]).then(([d, sv, lk, act]) => {
+      fetch(`${API}/content/trash`).then(r => r.json()).catch(() => []),
+    ]).then(([d, sv, lk, act, tr]) => {
       setData(d && typeof d === 'object' ? d : null);
       setSavedCards(Array.isArray(sv) ? sv : []);
       setLikedCards(Array.isArray(lk) ? lk : []);
       setActivityLog(Array.isArray(act) ? act : []);
+      setTrashedCards(mergeTrash(tr));
     }).finally(() => {
       setLoading(false);
     });
   }, []);
+
+  useEffect(() => {
+    const t = new URLSearchParams(location.search).get('tab');
+    if (!t || !VALID_PROFILE_TABS.has(t)) return;
+    setTab(t);
+  }, [location.search]);
 
   if (loading) return <AircraftLoader text="Loading your flight stats..." />;
   if (!data) return <div className="text-center py-20 text-gray-500">Failed to load analytics</div>;
@@ -87,13 +250,34 @@ export default function Profile() {
     { id: 'quiz', label: 'Quiz' },
     { id: 'saved', label: `Saved (${savedCards.length})` },
     { id: 'liked', label: `Liked (${likedCards.length})` },
+    { id: 'trash', label: `Trash (${trashedCards.length})` },
     { id: 'activity', label: 'Activity' },
+    { id: 'settings', label: 'Settings' },
   ];
 
   return (
     <div className="pb-20">
       <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-lg px-4 py-3 border-b border-cockpit-border lg:hidden">
-        <h1 className="text-xl font-bold mb-3">Profile</h1>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h1 className="text-xl font-bold">Progress</h1>
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await window.vectorConfirm?.({
+                title: 'Logout?',
+                message: 'Are you sure you want to logout?',
+                confirmText: 'Logout',
+                cancelText: 'Cancel',
+                variant: 'danger',
+              });
+              if (ok) navigate('/logout');
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] hover:bg-[rgb(var(--overlay)/0.10)] px-3 py-2 text-xs font-semibold text-gray-200"
+          >
+            <LogOut size={14} className="text-gray-400" />
+            Logout
+          </button>
+        </div>
         <div className="flex gap-1 overflow-x-auto hide-scrollbar pb-1">
           {tabs.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
@@ -105,13 +289,54 @@ export default function Profile() {
       </div>
 
       <div className="p-4 space-y-4">
+        {tab !== 'settings' && (
+          <div className="rounded-2xl border border-cockpit-border bg-cockpit-panel/40 backdrop-blur-xl p-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/exam')}
+                className="inline-flex items-center gap-2 rounded-full border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] hover:bg-[rgb(var(--overlay)/0.10)] px-4 py-2 text-xs font-semibold text-gray-200 transition-colors"
+              >
+                <Target size={14} className="text-aviation-300" />
+                Exam Tracker
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/revision')}
+                className="inline-flex items-center gap-2 rounded-full border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] hover:bg-[rgb(var(--overlay)/0.10)] px-4 py-2 text-xs font-semibold text-gray-200 transition-colors"
+              >
+                <RotateCcw size={14} className="text-amber-300" />
+                Revision
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/import')}
+                className="inline-flex items-center gap-2 rounded-full border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] hover:bg-[rgb(var(--overlay)/0.10)] px-4 py-2 text-xs font-semibold text-gray-200 transition-colors"
+              >
+                <TrendingUp size={14} className="text-purple-300" />
+                Import Questions & Materials
+              </button>
+            </div>
+          </div>
+        )}
         {tab === 'overview' && <OverviewTab time={time} topics={topics} quiz={quiz} weakAreas={weakAreas} strongAreas={strongAreas} navigate={navigate} />}
         {tab === 'time' && <TimeTab time={time} />}
         {tab === 'topics' && <TopicsTab topics={topics} />}
         {tab === 'quiz' && <QuizTab quiz={quiz} />}
         {tab === 'saved' && <SavedTab cards={savedCards} onOpen={setActiveCard} navigate={navigate} />}
         {tab === 'liked' && <LikedTab cards={likedCards} onOpen={setActiveCard} navigate={navigate} />}
+        {tab === 'trash' && <TrashTab cards={trashedCards} onOpen={setActiveCard} onRestore={restoreCard} onPurge={purgeCard} navigate={navigate} />}
         {tab === 'activity' && <ActivityTab activity={activityLog} />}
+        {tab === 'settings' && <SettingsTab onLogout={async () => {
+          const ok = await window.vectorConfirm?.({
+            title: 'Logout?',
+            message: 'Are you sure you want to logout?',
+            confirmText: 'Logout',
+            cancelText: 'Cancel',
+            variant: 'danger',
+          });
+          if (ok) navigate('/logout');
+        }} />}
       </div>
 
       <ConceptCardModal
@@ -122,9 +347,200 @@ export default function Profile() {
         saved={!!(modalCard && savedIds.has(modalCard.id))}
         onLike={toggleLike}
         onSave={toggleSave}
+        onDelete={deleteCard}
         onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
         onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
       />
+    </div>
+  );
+}
+
+function SettingsTab({ onLogout }) {
+  const [mode, setMode] = useState('username');
+  const [currentPassword, setCurrentPassword] = useState('');
+
+  const [newUsername, setNewUsername] = useState('');
+  const [usernameMsg, setUsernameMsg] = useState('');
+  const [usernameErr, setUsernameErr] = useState('');
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordMsg, setPasswordMsg] = useState('');
+  const [passwordErr, setPasswordErr] = useState('');
+
+  useEffect(() => {
+    const users = getUsers();
+    const sessionId = getSessionId();
+    const u = findCurrentUser(users, sessionId);
+    setNewUsername(String(u?.username || '').toLowerCase());
+  }, []);
+
+  const saveUsername = () => {
+    setUsernameMsg('');
+    setUsernameErr('');
+    const users = getUsers();
+    const sessionId = getSessionId();
+    if (!sessionId) return setUsernameErr('You are not logged in.');
+    const idx = users.findIndex(u => u && (String(u.username || '').toLowerCase() === sessionId.toLowerCase() || String(u.email || '').toLowerCase() === sessionId.toLowerCase()));
+    if (idx < 0) return setUsernameErr('Account not found.');
+    const me = users[idx];
+    if (String(me.password || '') !== String(currentPassword)) return setUsernameErr('Current password is incorrect.');
+
+    const nextUsername = newUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_.]{3,20}$/.test(nextUsername)) return setUsernameErr('Username must be 3–20 characters (letters, numbers, _ or .).');
+    if (users.some((u, i) => i !== idx && u && String(u.username || '').toLowerCase() === nextUsername)) return setUsernameErr('That username is already taken.');
+
+    const next = [...users];
+    next[idx] = { ...next[idx], username: nextUsername };
+    setUsers(next);
+    try {
+      localStorage.setItem('vector.session', nextUsername);
+    } catch {}
+    setUsernameMsg('Username updated.');
+  };
+
+  const savePassword = () => {
+    setPasswordMsg('');
+    setPasswordErr('');
+    const users = getUsers();
+    const sessionId = getSessionId();
+    if (!sessionId) return setPasswordErr('You are not logged in.');
+    const idx = users.findIndex(u => u && (String(u.username || '').toLowerCase() === sessionId.toLowerCase() || String(u.email || '').toLowerCase() === sessionId.toLowerCase()));
+    if (idx < 0) return setPasswordErr('Account not found.');
+    const me = users[idx];
+    if (String(me.password || '') !== String(currentPassword)) return setPasswordErr('Current password is incorrect.');
+    const issues = passwordIssues(newPassword);
+    if (issues.length > 0) return setPasswordErr(`Password must include: ${issues.join(', ')}.`);
+    if (newPassword !== confirmPassword) return setPasswordErr('Passwords do not match.');
+
+    const next = [...users];
+    next[idx] = { ...next[idx], password: newPassword };
+    setUsers(next);
+    setPasswordMsg('Password updated.');
+    setNewPassword('');
+    setConfirmPassword('');
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-cockpit-card rounded-2xl p-4 border border-cockpit-border">
+        <div className="flex items-center gap-2">
+          <div className="h-10 w-10 rounded-2xl bg-cockpit-panel border border-cockpit-border flex items-center justify-center">
+            <Settings size={18} className="text-gray-200" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-gray-200">Settings</p>
+            <p className="text-xs text-gray-500">Update username and password</p>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="ml-auto inline-flex items-center gap-2 rounded-xl border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] hover:bg-[rgb(var(--overlay)/0.10)] px-3 py-2 text-xs font-semibold text-gray-200"
+          >
+            <LogOut size={14} className="text-gray-400" />
+            Logout
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-cockpit-card rounded-2xl p-4 border border-cockpit-border">
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => { setMode('username'); setUsernameErr(''); setUsernameMsg(''); }}
+            className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${mode === 'username' ? 'border-cockpit-border bg-[rgb(var(--overlay)/0.10)] text-gray-200' : 'border-transparent text-gray-500 hover:text-gray-200 hover:bg-[rgb(var(--overlay)/0.06)]'}`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <UserRound size={14} className={mode === 'username' ? 'text-cockpit-glow' : 'text-gray-500'} />
+              Username
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('password'); setPasswordErr(''); setPasswordMsg(''); }}
+            className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${mode === 'password' ? 'border-cockpit-border bg-[rgb(var(--overlay)/0.10)] text-gray-200' : 'border-transparent text-gray-500 hover:text-gray-200 hover:bg-[rgb(var(--overlay)/0.06)]'}`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <KeyRound size={14} className={mode === 'password' ? 'text-cockpit-glow' : 'text-gray-500'} />
+              Password
+            </span>
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-cockpit-panel border border-cockpit-border px-4 py-3">
+            <label className="text-[10px] uppercase font-bold text-gray-500">Current Password</label>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Enter current password"
+              className="mt-2 w-full bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600"
+              autoComplete="current-password"
+            />
+          </div>
+
+          {mode === 'username' ? (
+            <>
+              <div className="rounded-2xl bg-cockpit-panel border border-cockpit-border px-4 py-3">
+                <label className="text-[10px] uppercase font-bold text-gray-500">New Username</label>
+                <input
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="Username (e.g., vector_student)"
+                  className="mt-2 w-full bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600"
+                  autoComplete="username"
+                />
+                <p className="mt-2 text-[10px] text-gray-500">3–20 chars · letters/numbers/underscore/dot</p>
+              </div>
+              {usernameErr && <div className="rounded-2xl bg-red-500/10 px-4 py-3 text-xs text-red-300">{usernameErr}</div>}
+              {usernameMsg && <div className="rounded-2xl bg-green-500/10 px-4 py-3 text-xs text-green-300">{usernameMsg}</div>}
+              <button
+                type="button"
+                onClick={saveUsername}
+                className="w-full rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-colors"
+              >
+                Save Username
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="rounded-2xl bg-cockpit-panel border border-cockpit-border px-4 py-3">
+                <label className="text-[10px] uppercase font-bold text-gray-500">New Password</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password"
+                  className="mt-2 w-full bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600"
+                  autoComplete="new-password"
+                />
+                <p className="mt-2 text-[10px] text-gray-500">8+ chars · 1 uppercase · 1 number · 1 special</p>
+              </div>
+              <div className="rounded-2xl bg-cockpit-panel border border-cockpit-border px-4 py-3">
+                <label className="text-[10px] uppercase font-bold text-gray-500">Confirm Password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm password"
+                  className="mt-2 w-full bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600"
+                  autoComplete="new-password"
+                />
+              </div>
+              {passwordErr && <div className="rounded-2xl bg-red-500/10 px-4 py-3 text-xs text-red-300">{passwordErr}</div>}
+              {passwordMsg && <div className="rounded-2xl bg-green-500/10 px-4 py-3 text-xs text-green-300">{passwordMsg}</div>}
+              <button
+                type="button"
+                onClick={savePassword}
+                className="w-full rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-colors"
+              >
+                Save Password
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -197,19 +613,6 @@ function OverviewTab({ time, topics, quiz, weakAreas, strongAreas, navigate }) {
           ))}
         </div>
       )}
-
-      {/* Quick Actions */}
-      <div className="flex gap-2">
-        <button onClick={() => navigate('/exam')} className="flex-1 py-2.5 bg-aviation-600/20 text-aviation-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-          <Target size={14} /> Exam Tracker
-        </button>
-        <button onClick={() => navigate('/revision')} className="flex-1 py-2.5 bg-amber-600/20 text-amber-400 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-          <RotateCcw size={14} /> Revision
-        </button>
-      </div>
-      <button onClick={() => navigate('/import')} className="w-full py-2.5 bg-purple-600/20 text-purple-400 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-        <TrendingUp size={14} /> Import Questions & Materials
-      </button>
     </>
   );
 }
@@ -513,6 +916,65 @@ function LikedTab({ cards, onOpen, navigate }) {
             onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
             onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
           />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TrashTab({ cards, onOpen, onRestore, onPurge, navigate }) {
+  if (cards.length === 0) {
+    return (
+      <div className="text-center py-16">
+        <Trash2 size={40} className="mx-auto mb-3 text-gray-700" />
+        <p className="text-sm text-gray-400 font-medium">Trash is empty</p>
+        <p className="text-xs text-gray-600 mt-1">Deleted cards will appear here.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-gray-500">{cards.length} trashed cards</p>
+      <div className="space-y-0">
+        {cards.slice(0, 100).map((card, idx) => (
+          <div key={card.id}>
+            <div className="group rounded-xl p-3.5 hover:bg-white/5 transition-colors">
+              <div className="flex items-start gap-3">
+                <button
+                  type="button"
+                  onClick={() => onOpen?.({
+                    id: card.id,
+                    title: card.title,
+                    subject: card.subject || 'General',
+                    content: card.notes || card.content || '',
+                    type: card.source === 'external-pdf' ? 'pdf' : (card.source === 'ai' ? 'ai' : 'saved'),
+                    pdfId: card.pdf_id,
+                  })}
+                  className="flex-1 min-w-0 text-left"
+                >
+                  <p className="text-sm font-semibold truncate">{card.title}</p>
+                  <p className="text-xs text-gray-500 truncate">{card.subject || 'General'}</p>
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onRestore?.(card)}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 text-gray-200 text-xs font-semibold hover:bg-white/10 transition-colors"
+                  >
+                    Restore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPurge?.(card)}
+                    className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-300 text-xs font-semibold hover:bg-red-500/20 transition-colors"
+                  >
+                    Delete forever
+                  </button>
+                </div>
+              </div>
+            </div>
+            {idx < Math.min(cards.length, 100) - 1 && <div className="mx-3 border-t border-white/10" />}
+          </div>
         ))}
       </div>
     </div>

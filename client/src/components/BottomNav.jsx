@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Home, Target, MessageCircle, Layers, User } from 'lucide-react';
 
 const tabs = [
-  { to: '/', icon: Home, label: 'Feed' },
+  { to: '/app', icon: Home, label: 'Feed' },
   { to: '/exam', icon: Target, label: 'Exam' },
   { to: '/chat', icon: MessageCircle, label: 'Ask' },
   { to: '/flashcards', icon: Layers, label: 'Cards' },

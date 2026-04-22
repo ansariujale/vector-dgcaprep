@@ -20,7 +20,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between h-16">
           <Link to="/" className="flex items-center gap-2 font-bold text-xl">
             <BookOpen size={28} />
-            StudyHub
+            Vector
           </Link>
           <div className="flex items-center gap-1">
             {links.map(({ to, label, icon: Icon }) => (

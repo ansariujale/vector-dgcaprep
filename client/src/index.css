@@ -4,44 +4,86 @@
 
 :root,
 :root[data-theme='dark'] {
-  --cockpit-dark: 11 11 11;
-  --cockpit-panel: 18 18 18;
-  --cockpit-card: 22 22 22;
+  --font-body: "Figtree", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-heading: "Satoshi", "Figtree", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --cockpit-dark: 15 15 17;
+  --cockpit-panel: 22 22 24;
+  --cockpit-card: 28 28 30;
   --cockpit-border: 255 255 255;
   --cockpit-glow: 34 211 238;
   --text-primary: 242 242 242;
   --text-muted: 153 153 153;
   --overlay: 255 255 255;
+  --radius: 12px;
+  --shadow-1: 0 1px 1px rgba(0,0,0,0.24), 0 6px 18px rgba(0,0,0,0.25);
+  --shadow-2: 0 2px 2px rgba(0,0,0,0.22), 0 14px 34px rgba(0,0,0,0.28);
+  --accent: 34 211 238;
+  --accent-2: 59 130 246;
   --scrollbar-thumb: 255 255 255;
   color-scheme: dark;
 }
 
 :root[data-theme='light'],
 .theme-light {
-  --cockpit-dark: 246 247 251;
-  --cockpit-panel: 255 255 255;
-  --cockpit-card: 255 255 255;
+  --font-body: "Figtree", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-heading: "Satoshi", "Figtree", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --cockpit-dark: 230 233 238;
+  --cockpit-panel: 236 239 244;
+  --cockpit-card: 242 245 249;
   --cockpit-border: 15 23 42;
-  --cockpit-glow: 59 130 246;
-  --text-primary: 15 23 42;
-  --text-muted: 71 85 105;
+  --cockpit-glow: 37 99 235;
+  --text-primary: 10 13 20;
+  --text-muted: 44 55 73;
   --overlay: 15 23 42;
+  --radius: 12px;
+  --shadow-1: 0 1px 1px rgba(15,23,42,0.06), 0 12px 26px rgba(15,23,42,0.10);
+  --shadow-2: 0 2px 2px rgba(15,23,42,0.07), 0 22px 50px rgba(15,23,42,0.14);
+  --accent: 37 99 235;
+  --accent-2: 14 165 233;
   --scrollbar-thumb: 15 23 42;
   color-scheme: light;
 }
 
 :root[data-theme='light'] .text-white,
 .theme-light .text-white { color: rgb(var(--text-primary)) !important; }
+:root[data-theme='light'] .keep-white,
+.theme-light .keep-white { color: rgb(255 255 255) !important; }
 :root[data-theme='light'] .text-gray-200,
 .theme-light .text-gray-200 { color: rgb(15 23 42 / 0.92) !important; }
 :root[data-theme='light'] .text-gray-300,
-.theme-light .text-gray-300 { color: rgb(15 23 42 / 0.82) !important; }
+.theme-light .text-gray-300 { color: rgb(15 23 42 / 0.90) !important; }
 :root[data-theme='light'] .text-gray-400,
-.theme-light .text-gray-400 { color: rgb(71 85 105 / 0.92) !important; }
+.theme-light .text-gray-400 { color: rgb(15 23 42 / 0.88) !important; }
 :root[data-theme='light'] .text-gray-500,
-.theme-light .text-gray-500 { color: rgb(100 116 139 / 0.95) !important; }
+.theme-light .text-gray-500 { color: rgb(15 23 42 / 0.92) !important; }
 :root[data-theme='light'] .text-gray-600,
-.theme-light .text-gray-600 { color: rgb(100 116 139 / 0.95) !important; }
+.theme-light .text-gray-600 { color: rgb(15 23 42 / 0.92) !important; }
+:root[data-theme='light'] .text-gray-700,
+.theme-light .text-gray-700 { color: rgb(15 23 42 / 0.96) !important; }
+:root[data-theme='light'] .text-slate-300,
+.theme-light .text-slate-300 { color: rgb(15 23 42 / 0.88) !important; }
+:root[data-theme='light'] .text-slate-400,
+.theme-light .text-slate-400 { color: rgb(30 41 59 / 0.88) !important; }
+:root[data-theme='light'] .text-slate-500,
+.theme-light .text-slate-500 { color: rgb(30 41 59 / 0.92) !important; }
+:root[data-theme='light'] .text-slate-600,
+.theme-light .text-slate-600 { color: rgb(15 23 42 / 0.92) !important; }
+:root[data-theme='light'] .text-aviation-200,
+.theme-light .text-aviation-200 { color: rgb(26 57 142 / 0.96) !important; }
+:root[data-theme='light'] .text-aviation-300,
+.theme-light .text-aviation-300 { color: rgb(24 64 180 / 0.96) !important; }
+:root[data-theme='light'] .text-aviation-400,
+.theme-light .text-aviation-400 { color: rgb(21 77 222 / 0.96) !important; }
+:root[data-theme='light'] .text-emerald-400,
+.theme-light .text-emerald-400 { color: rgb(4 120 87 / 0.96) !important; }
+:root[data-theme='light'] .text-green-400,
+.theme-light .text-green-400 { color: rgb(21 128 61 / 0.96) !important; }
+:root[data-theme='light'] .text-yellow-400,
+.theme-light .text-yellow-400 { color: rgb(161 98 7 / 0.96) !important; }
+:root[data-theme='light'] .text-amber-400,
+.theme-light .text-amber-400 { color: rgb(180 83 9 / 0.96) !important; }
+:root[data-theme='light'] .placeholder-gray-500::placeholder,
+.theme-light .placeholder-gray-500::placeholder { color: rgb(30 41 59 / 0.70) !important; }
 :root[data-theme='light'] .border-white\/10,
 .theme-light .border-white\/10 { border-color: rgb(15 23 42 / 0.10) !important; }
 :root[data-theme='light'] .bg-white\/5,
@@ -75,7 +117,122 @@
 body {
   @apply bg-cockpit-dark min-h-screen;
   color: rgb(var(--text-primary));
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Sans', sans-serif;
+  font-family: var(--font-body);
+  font-size: 18px;
+  line-height: 1.68;
+  font-weight: 500;
+}
+
+h1,
+h2,
+h3,
+h4,
+.heading-premium {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.heading-premium {
+  font-size: clamp(3rem, 2.45rem + 1.1vw, 3.9rem) !important;
+  line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.font-bold,
+.font-extrabold {
+  font-family: var(--font-heading);
+}
+
+.font-extrabold {
+  font-weight: 800 !important;
+}
+
+.font-semibold,
+.font-medium {
+  font-weight: 500;
+}
+
+@layer components {
+  .ui-card {
+    border: 1px solid rgb(var(--cockpit-border) / 0.12);
+    border-radius: var(--radius);
+    background: rgb(var(--cockpit-card) / 0.82);
+    backdrop-filter: blur(14px);
+    box-shadow: var(--shadow-1);
+  }
+
+  .ui-panel {
+    border: 1px solid rgb(var(--cockpit-border) / 0.12);
+    border-radius: var(--radius);
+    background: rgb(var(--cockpit-panel) / 0.72);
+    backdrop-filter: blur(14px);
+    box-shadow: var(--shadow-1);
+  }
+
+  .ui-input {
+    width: 100%;
+    border-radius: calc(var(--radius) - 4px);
+    border: 1px solid rgb(var(--cockpit-border) / 0.14);
+    background: rgb(var(--overlay) / 0.04);
+    color: rgb(var(--text-primary));
+    padding: 10px 12px;
+    outline: none;
+  }
+
+  .ui-input:focus {
+    border-color: rgb(var(--accent) / 0.55);
+    box-shadow: 0 0 0 4px rgb(var(--accent) / 0.18);
+  }
+
+  .ui-btn {
+    border-radius: calc(var(--radius) - 4px);
+    padding: 10px 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease;
+    user-select: none;
+  }
+
+  .ui-btn-primary {
+    background: linear-gradient(180deg, rgb(var(--accent) / 0.98), rgb(var(--accent-2) / 0.90));
+    color: white;
+    border: 1px solid rgb(var(--accent) / 0.28);
+    box-shadow: var(--shadow-1);
+  }
+
+  .ui-btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-2);
+  }
+
+  .ui-btn-secondary {
+    background: rgb(var(--overlay) / 0.05);
+    border: 1px solid rgb(var(--cockpit-border) / 0.14);
+    color: rgb(var(--text-primary));
+  }
+
+  .ui-btn-secondary:hover {
+    background: rgb(var(--overlay) / 0.08);
+  }
+
+  .ui-chip {
+    border-radius: 999px;
+    border: 1px solid rgb(var(--cockpit-border) / 0.14);
+    background: rgb(var(--overlay) / 0.04);
+    padding: 6px 10px;
+    font-weight: 700;
+    font-size: 12px;
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+
+  .ui-chip:hover {
+    background: rgb(var(--overlay) / 0.07);
+  }
 }
 
 /* Hide scrollbar but keep scroll */
@@ -93,6 +250,32 @@ body {
   animation: pageSlideIn 200ms ease-in-out;
 }
 
+@keyframes bubbleFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(0, -10px, 0) scale(1.02); }
+}
+.bubble-float {
+  animation-name: bubbleFloat;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes dustDrift {
+  0% { transform: translate3d(0, 0, 0); opacity: 0.55; }
+  50% { transform: translate3d(-14px, -10px, 0); opacity: 0.75; }
+  100% { transform: translate3d(0, 0, 0); opacity: 0.55; }
+}
+.dust-layer {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255,255,255,0.10) 1px, transparent 1px),
+    radial-gradient(circle at 70% 60%, rgba(255,255,255,0.08) 1px, transparent 1px),
+    radial-gradient(circle at 40% 80%, rgba(255,255,255,0.06) 1px, transparent 1px);
+  background-size: 120px 120px, 160px 160px, 220px 220px;
+  background-position: 0 0, 40px 30px, 80px 10px;
+  filter: blur(0.2px);
+  animation: dustDrift 10s ease-in-out infinite;
+}
+
 /* Snap scroll for feed */
 .snap-feed {
   scroll-snap-type: y mandatory;
@@ -105,14 +288,16 @@ body {
 }
 
 /* Markdown in cards */
-.card-content h2 { @apply text-lg font-bold mt-3 mb-2 text-aviation-300; }
-.card-content h3 { @apply text-base font-semibold mt-2 mb-1 text-gray-200; }
-.card-content p { @apply mb-2 leading-relaxed text-gray-300 text-sm; }
-.card-content ul { @apply list-disc pl-5 mb-2 space-y-0.5 text-sm text-gray-300; }
-.card-content ol { @apply list-decimal pl-5 mb-2 space-y-0.5 text-sm text-gray-300; }
-.card-content strong { @apply font-bold text-white; }
-.card-content code { @apply bg-cockpit-panel px-1 py-0.5 rounded text-xs font-mono text-aviation-300; }
-.card-content blockquote { @apply border-l-2 border-aviation-500 pl-3 italic text-gray-400 my-2 text-sm; }
+.card-content h1 { font-size: 18px !important; line-height: 1.3 !important; font-weight: 760; margin-top: 12px; margin-bottom: 8px; color: rgb(var(--text-primary)); }
+.card-content h2 { font-size: 16px !important; line-height: 1.35 !important; font-weight: 750; margin-top: 12px; margin-bottom: 8px; color: rgb(var(--text-primary)); }
+.card-content h3 { font-size: 14px !important; line-height: 1.4 !important; font-weight: 650; margin-top: 10px; margin-bottom: 6px; color: rgb(var(--text-primary)); opacity: 0.92; }
+.card-content p { margin-bottom: 10px; line-height: 1.75; color: rgb(var(--text-primary)); opacity: 0.96; font-size: 14px; }
+.card-content ul { list-style: disc; padding-left: 18px; margin-bottom: 10px; color: rgb(var(--text-primary)); opacity: 0.96; font-size: 14px; }
+.card-content ol { list-style: decimal; padding-left: 18px; margin-bottom: 10px; color: rgb(var(--text-primary)); opacity: 0.96; font-size: 14px; }
+.card-content li { margin-bottom: 7px; }
+.card-content strong { font-weight: 750; color: rgb(var(--text-primary)); }
+.card-content code { background: rgb(var(--cockpit-panel) / 0.7); border: 1px solid rgb(var(--cockpit-border) / 0.12); padding: 2px 6px; border-radius: 8px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+.card-content blockquote { border-left: 2px solid rgb(var(--cockpit-glow) / 0.45); padding-left: 12px; margin: 10px 0; color: rgb(var(--text-muted)); font-style: italic; font-size: 13px; }
 
 /* Pulse animation */
 @keyframes pulse-glow {
@@ -189,6 +374,14 @@ body {
 @keyframes textPulse {
   0%, 100% { opacity: 0.5; }
   50% { opacity: 1; }
+}
+
+.hint-tap { animation: hintTap 1.4s ease-in-out infinite; transform-origin: 70% 80%; }
+@keyframes hintTap {
+  0% { transform: translate3d(0, 0, 0) rotate(-8deg) scale(1); opacity: 0.85; }
+  35% { transform: translate3d(10px, 4px, 0) rotate(-2deg) scale(0.98); opacity: 1; }
+  70% { transform: translate3d(0, 0, 0) rotate(-8deg) scale(1); opacity: 0.85; }
+  100% { transform: translate3d(0, 0, 0) rotate(-8deg) scale(1); opacity: 0.85; }
 }
 
 /* Aviation gradient backgrounds */

@@ -27,9 +27,9 @@ export default function Study() {
       });
       const data = await res.json();
       if (data.content) setContent(data.content);
-      else alert(data.error || 'Failed to generate');
+      else window.vectorToast?.({ variant: 'error', title: 'Generate failed', message: data.error || 'Failed to generate.' });
     } catch (e) {
-      alert('Error connecting to server');
+      window.vectorToast?.({ variant: 'error', title: 'Request failed', message: 'Error connecting to server.' });
     }
     setLoading(l => ({ ...l, content: false }));
   };
@@ -46,7 +46,7 @@ export default function Study() {
       const data = await res.json();
       if (data.notes) setNotes(data.notes);
     } catch (e) {
-      alert('Error connecting to server');
+      window.vectorToast?.({ variant: 'error', title: 'Request failed', message: 'Error connecting to server.' });
     }
     setLoading(l => ({ ...l, notes: false }));
   };
@@ -63,7 +63,7 @@ export default function Study() {
       const data = await res.json();
       if (data.explanation) setExplanation(data.explanation);
     } catch (e) {
-      alert('Error connecting to server');
+      window.vectorToast?.({ variant: 'error', title: 'Request failed', message: 'Error connecting to server.' });
     }
     setLoading(l => ({ ...l, explain: false }));
   };
@@ -75,9 +75,9 @@ export default function Study() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: topic, subject, content, notes }),
       });
-      alert('Content saved successfully!');
+      window.vectorToast?.({ variant: 'success', title: 'Saved', message: 'Content saved successfully.' });
     } catch (e) {
-      alert('Error saving content');
+      window.vectorToast?.({ variant: 'error', title: 'Save failed', message: 'Error saving content.' });
     }
   };
 

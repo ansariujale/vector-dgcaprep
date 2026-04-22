@@ -20,8 +20,10 @@ export default function AddContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, subject, content, notes: content }),
       });
-      navigate('/');
-    } catch (e) { alert('Failed to save'); }
+      navigate('/app');
+    } catch (e) {
+      window.vectorToast?.({ variant: 'error', title: 'Save failed', message: 'Failed to save.' });
+    }
     setSaving(false);
   };
 

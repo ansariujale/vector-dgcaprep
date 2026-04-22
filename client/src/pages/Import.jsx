@@ -1,11 +1,75 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Upload, FileText, Loader2, CheckCircle2, Database,
-  BookOpen, Plus, Trash2, AlertTriangle
+  BookOpen, Plus, Trash2, AlertTriangle, ChevronDown, Tag
 } from 'lucide-react';
 
 const API = '/api';
+
+function SelectMenu({ value, onChange, placeholder, options, icon: Icon = Tag, disabled = false }) {
+  const wrapRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const selected = options.find(o => String(o.value) === String(value));
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      const el = wrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  return (
+    <div ref={wrapRef} className="relative w-full min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(v => !v)}
+        className={`w-full min-w-0 px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-base outline-none flex items-center justify-between gap-2 ${
+          disabled ? 'opacity-50' : ''
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <Icon size={16} className="text-gray-500 shrink-0" />
+          <span className={`truncate ${selected ? 'text-gray-200' : 'text-gray-500'}`}>
+            {selected ? selected.label : (placeholder || 'Select...')}
+          </span>
+        </span>
+        <ChevronDown size={18} className={`text-gray-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <div className={`absolute left-0 right-0 mt-2 rounded-xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${open ? 'block' : 'hidden'}`}>
+        <div className="max-h-56 overflow-y-auto">
+          {options.map((o, idx) => (
+            <button
+              key={`${o.value}-${idx}`}
+              type="button"
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className={`w-full text-left px-3 py-2 hover:bg-[rgb(var(--overlay)/0.06)] ${
+                String(o.value) === String(value) ? 'bg-[rgb(var(--overlay)/0.05)]' : ''
+              }`}
+              title={o.label}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold text-gray-200 leading-snug whitespace-normal break-words">{o.label}</p>
+                {!!o.meta && <span className="text-[10px] text-gray-500 shrink-0">{o.meta}</span>}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Import() {
   const navigate = useNavigate();
@@ -129,134 +193,156 @@ export default function Import() {
       });
       setMatTitle('');
       setMatContent('');
-      alert('Study material saved!');
+      window.vectorToast?.({ variant: 'success', title: 'Saved', message: 'Study material saved.' });
     } catch {
-      alert('Failed to save');
+      window.vectorToast?.({ variant: 'error', title: 'Save failed', message: 'Failed to save study material.' });
     }
     setMatUploading(false);
   };
 
-  if (loading) return <div className="flex items-center justify-center h-screen"><Loader2 size={24} className="animate-spin text-aviation-400" /></div>;
+  if (loading) return <div className="flex items-center justify-center h-screen bg-cockpit-dark"><Loader2 size={24} className="animate-spin text-gray-400" /></div>;
 
   return (
-    <div className="pb-20">
+    <div className="min-h-screen pb-20 bg-cockpit-dark">
       {/* Header */}
-      <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-lg px-4 py-3 border-b border-cockpit-border">
-        <div className="flex items-center gap-3 mb-3">
-          <button onClick={() => navigate(-1)}><ArrowLeft size={20} /></button>
-          <div>
-            <h1 className="text-lg font-bold">Import Data</h1>
-            <p className="text-[10px] text-gray-500">Add DGCA questions & study materials</p>
+      <div className="sticky top-0 z-40 bg-cockpit-dark/95 backdrop-blur-xl px-4 py-4 border-b border-cockpit-border">
+        <div className="flex items-start gap-3">
+          <button onClick={() => navigate(-1)} className="text-gray-400 hover:text-white transition-colors"><ArrowLeft size={20} /></button>
+          <div className="h-12 w-12 rounded-2xl bg-cockpit-card border border-cockpit-border flex items-center justify-center mt-1 shrink-0">
+            <Database size={24} className="text-gray-200" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h1 className="font-extrabold leading-[1.1]">Import Data</h1>
+            <p className="mt-3 text-base text-gray-400 leading-relaxed">Add DGCA questions & study materials</p>
           </div>
         </div>
 
         {/* Stats bar */}
         {stats && (
-          <div className="flex gap-2 mb-3">
-            <div className="flex-1 bg-aviation-500/10 rounded-xl p-2 text-center">
-              <p className="text-sm font-bold text-aviation-300">{stats.total}</p>
-              <p className="text-[10px] text-gray-500">Questions</p>
+          <div className="grid grid-cols-3 gap-2 mt-4">
+            <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-3 text-center">
+              <p className="text-lg font-bold text-gray-200">{stats.total}</p>
+              <p className="text-xs text-gray-500">Questions</p>
             </div>
-            <div className="flex-1 bg-green-500/10 rounded-xl p-2 text-center">
-              <p className="text-sm font-bold text-green-400">{stats.byModule?.length || 0}</p>
-              <p className="text-[10px] text-gray-500">Modules</p>
+            <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-3 text-center">
+              <p className="text-lg font-bold text-gray-200">{stats.byModule?.length || 0}</p>
+              <p className="text-xs text-gray-500">Modules</p>
             </div>
-            <div className="flex-1 bg-amber-500/10 rounded-xl p-2 text-center">
-              <p className="text-sm font-bold text-amber-400">{stats.byYear?.length || 0}</p>
-              <p className="text-[10px] text-gray-500">Years</p>
+            <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-3 text-center">
+              <p className="text-lg font-bold text-gray-200">{stats.byYear?.length || 0}</p>
+              <p className="text-xs text-gray-500">Years</p>
             </div>
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex gap-2">
+        <div className="mt-4 inline-flex gap-1 rounded-full bg-cockpit-panel border border-cockpit-border p-1">
           <button onClick={() => setTab('questions')}
-            className={`flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${tab === 'questions' ? 'bg-aviation-600' : 'bg-cockpit-panel text-gray-400'}`}>
-            <Database size={14} /> Questions
+            className={`px-4 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-2 transition-colors ${
+              tab === 'questions' ? 'bg-amber-500 text-black' : 'text-gray-200 hover:bg-white/10'
+            }`}>
+            <Database size={16} className={tab === 'questions' ? 'text-black' : 'text-gray-400'} /> Questions
           </button>
           <button onClick={() => setTab('materials')}
-            className={`flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${tab === 'materials' ? 'bg-aviation-600' : 'bg-cockpit-panel text-gray-400'}`}>
-            <BookOpen size={14} /> Materials
+            className={`px-4 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-2 transition-colors ${
+              tab === 'materials' ? 'bg-amber-500 text-black' : 'text-gray-200 hover:bg-white/10'
+            }`}>
+            <BookOpen size={16} className={tab === 'materials' ? 'text-black' : 'text-gray-400'} /> Materials
           </button>
         </div>
       </div>
 
-      <div className="p-4 space-y-4">
+      <div className="p-5 space-y-5">
         {tab === 'questions' ? (
           <>
             {/* Module & metadata selectors */}
-            <div className="bg-cockpit-card rounded-xl border border-cockpit-border p-4 space-y-3">
+            <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-4 space-y-3">
               <h3 className="text-sm font-bold">Import Settings</h3>
-              <select value={selectedModule} onChange={e => setSelectedModule(e.target.value)}
-                className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-                <option value="">Select Module *</option>
-                {modules.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
+              <SelectMenu
+                value={selectedModule}
+                onChange={setSelectedModule}
+                placeholder="Select Module *"
+                options={[
+                  { value: '', label: 'Select Module *' },
+                  ...modules.map(m => ({ value: m.id, label: m.label, meta: m.short || '' })),
+                ]}
+                icon={Database}
+              />
               <div className="grid grid-cols-2 gap-2">
-                <select value={importSource} onChange={e => setImportSource(e.target.value)}
-                  className="px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-                  <option value="dgca">DGCA Paper</option>
-                  <option value="easa">EASA Bank</option>
-                  <option value="custom">Custom</option>
-                </select>
-                <select value={importCategory} onChange={e => setImportCategory(e.target.value)}
-                  className="px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-                  <option value="B1">B1</option>
-                  <option value="B2">B2</option>
-                  <option value="B1_B2">B1 & B2</option>
-                  <option value="B3">B3</option>
-                </select>
+                <SelectMenu
+                  value={importSource}
+                  onChange={setImportSource}
+                  placeholder="Source"
+                  options={[
+                    { value: 'dgca', label: 'DGCA Paper' },
+                    { value: 'easa', label: 'EASA Bank' },
+                    { value: 'custom', label: 'Custom' },
+                  ]}
+                  icon={FileText}
+                />
+                <SelectMenu
+                  value={importCategory}
+                  onChange={setImportCategory}
+                  placeholder="Category"
+                  options={[
+                    { value: 'B1', label: 'B1' },
+                    { value: 'B2', label: 'B2' },
+                    { value: 'B1_B2', label: 'B1 & B2' },
+                    { value: 'B3', label: 'B3' },
+                  ]}
+                  icon={Tag}
+                />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input type="number" value={importYear} onChange={e => setImportYear(e.target.value)}
                   placeholder="Year (e.g., 2024)"
-                  className="px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none" />
+                  className="px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-base outline-none" />
                 <input type="text" value={importSession} onChange={e => setImportSession(e.target.value)}
                   placeholder="Session (e.g., Session 1)"
-                  className="px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none" />
+                  className="px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-base outline-none" />
               </div>
             </div>
 
             {/* Import mode toggle */}
-            <div className="flex gap-2">
+            <div className="inline-flex gap-1 rounded-full bg-cockpit-panel border border-cockpit-border p-1">
               <button onClick={() => setImportMode('text')}
-                className={`flex-1 py-2 rounded-lg text-xs font-semibold ${importMode === 'text' ? 'bg-aviation-600' : 'bg-cockpit-panel text-gray-400'}`}>
+                className={`px-4 py-2 rounded-full text-sm font-semibold transition-colors ${importMode === 'text' ? 'bg-amber-500 text-black' : 'text-gray-200 hover:bg-white/10'}`}>
                 Text Format
               </button>
               <button onClick={() => setImportMode('json')}
-                className={`flex-1 py-2 rounded-lg text-xs font-semibold ${importMode === 'json' ? 'bg-aviation-600' : 'bg-cockpit-panel text-gray-400'}`}>
+                className={`px-4 py-2 rounded-full text-sm font-semibold transition-colors ${importMode === 'json' ? 'bg-amber-500 text-black' : 'text-gray-200 hover:bg-white/10'}`}>
                 JSON Format
               </button>
             </div>
 
             {importMode === 'text' ? (
-              <div className="bg-cockpit-card rounded-xl border border-cockpit-border p-4 space-y-3">
+              <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-4 space-y-3">
                 <h3 className="text-sm font-bold">Paste Questions (Text Format)</h3>
-                <p className="text-[10px] text-gray-500">
+                <p className="text-xs text-gray-400">
                   Format each question as: Q: question{'\n'}A: option{'\n'}B: option{'\n'}C: option{'\n'}D: option{'\n'}Answer: A{'\n'}Explanation: text{'\n'}{'\n'}(separate questions with blank lines)
                 </p>
                 <textarea value={textInput} onChange={e => setTextInput(e.target.value)}
                   placeholder={`Q: What is the unit of electric current?\nA: Volt\nB: Ampere\nC: Ohm\nD: Watt\nAnswer: B\nExplanation: The SI unit of electric current is Ampere.\n\nQ: Ohm's law states that...\nA: V = IR\nB: V = I/R\nC: R = VI\nD: I = VR\nAnswer: A`}
-                  className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none resize-none h-48 font-mono" />
+                  className="w-full px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-sm outline-none resize-none h-52 font-mono" />
                 <button onClick={handleTextImport}
                   disabled={importing || !textInput.trim() || !selectedModule}
-                  className="w-full py-2.5 bg-aviation-600 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
+                  className="w-full py-3 bg-amber-500 text-black rounded-xl text-base font-semibold hover:bg-amber-400 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
                   {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                   Import Questions
                 </button>
               </div>
             ) : (
-              <div className="bg-cockpit-card rounded-xl border border-cockpit-border p-4 space-y-3">
+              <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-4 space-y-3">
                 <h3 className="text-sm font-bold">Paste Questions (JSON Format)</h3>
-                <p className="text-[10px] text-gray-500">
+                <p className="text-xs text-gray-400">
                   Array of objects with: question, option_a, option_b, option_c, option_d, correct_option (a/b/c/d), explanation
                 </p>
                 <textarea value={jsonInput} onChange={e => setJsonInput(e.target.value)}
                   placeholder={`[\n  {\n    "question": "What is the unit of electric current?",\n    "option_a": "Volt",\n    "option_b": "Ampere",\n    "option_c": "Ohm",\n    "option_d": "Watt",\n    "correct_option": "b",\n    "explanation": "SI unit of current is Ampere"\n  }\n]`}
-                  className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none resize-none h-48 font-mono" />
+                  className="w-full px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-sm outline-none resize-none h-52 font-mono" />
                 <button onClick={handleJsonImport}
                   disabled={importing || !jsonInput.trim()}
-                  className="w-full py-2.5 bg-aviation-600 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
+                  className="w-full py-3 bg-amber-500 text-black rounded-xl text-base font-semibold hover:bg-amber-400 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
                   {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                   Import JSON
                 </button>
@@ -265,7 +351,7 @@ export default function Import() {
 
             {/* Result */}
             {result && (
-              <div className={`rounded-xl p-3 flex items-center gap-2 ${result.error ? 'bg-red-500/10 border border-red-500/30' : 'bg-green-500/10 border border-green-500/30'}`}>
+              <div className={`rounded-xl p-3 flex items-center gap-2 ${result.error ? 'bg-red-500/10' : 'bg-green-500/10'}`}>
                 {result.error ? <AlertTriangle size={16} className="text-red-400" /> : <CheckCircle2 size={16} className="text-green-400" />}
                 <div>
                   {result.error ? (
@@ -281,7 +367,7 @@ export default function Import() {
 
             {/* Per-module stats */}
             {stats?.byModule?.length > 0 && (
-              <div className="bg-cockpit-card rounded-xl border border-cockpit-border p-4">
+              <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-4">
                 <h3 className="text-sm font-bold mb-2">Question Bank</h3>
                 <div className="space-y-1.5">
                   {stats.byModule.map(m => {
@@ -289,7 +375,7 @@ export default function Import() {
                     return (
                       <div key={m.module_id} className="flex items-center justify-between">
                         <span className="text-xs text-gray-400">{mod?.label || m.module_id}</span>
-                        <span className="text-xs font-bold text-aviation-300">{m.count}</span>
+                        <span className="text-xs font-bold text-gray-200">{m.count}</span>
                       </div>
                     );
                   })}
@@ -299,29 +385,39 @@ export default function Import() {
           </>
         ) : (
           /* Materials tab */
-          <div className="bg-cockpit-card rounded-xl border border-cockpit-border p-4 space-y-3">
+          <div className="bg-cockpit-card border border-cockpit-border rounded-xl p-4 space-y-3">
             <h3 className="text-sm font-bold">Add Study Material</h3>
-            <select value={matModule} onChange={e => setMatModule(e.target.value)}
-              className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-              <option value="">Select Module *</option>
-              {modules.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
+            <SelectMenu
+              value={matModule}
+              onChange={setMatModule}
+              placeholder="Select Module *"
+              options={[
+                { value: '', label: 'Select Module *' },
+                ...modules.map(m => ({ value: m.id, label: m.label, meta: m.short || '' })),
+              ]}
+              icon={BookOpen}
+            />
             <input type="text" value={matTitle} onChange={e => setMatTitle(e.target.value)}
               placeholder="Title (e.g., EASA Module 3 Notes)"
-              className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none" />
-            <select value={matType} onChange={e => setMatType(e.target.value)}
-              className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none">
-              <option value="notes">Notes</option>
-              <option value="syllabus">Syllabus</option>
-              <option value="summary">Summary</option>
-              <option value="question_bank">Question Bank</option>
-            </select>
+              className="w-full px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-base outline-none" />
+            <SelectMenu
+              value={matType}
+              onChange={setMatType}
+              placeholder="Material type"
+              options={[
+                { value: 'notes', label: 'Notes' },
+                { value: 'syllabus', label: 'Syllabus' },
+                { value: 'summary', label: 'Summary' },
+                { value: 'question_bank', label: 'Question Bank' },
+              ]}
+              icon={Tag}
+            />
             <textarea value={matContent} onChange={e => setMatContent(e.target.value)}
               placeholder="Paste study material content here (supports markdown)..."
-              className="w-full px-3 py-2 bg-cockpit-panel border border-gray-700 rounded-lg text-xs outline-none resize-none h-48" />
+              className="w-full px-4 py-3 bg-cockpit-panel border border-cockpit-border rounded-lg text-base outline-none resize-none h-52" />
             <button onClick={handleMatSave}
               disabled={matUploading || !matModule || !matTitle}
-              className="w-full py-2.5 bg-emerald-600 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
+              className="w-full py-3 bg-amber-500 text-black rounded-xl text-base font-semibold hover:bg-amber-400 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
               {matUploading ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
               Save Material
             </button>

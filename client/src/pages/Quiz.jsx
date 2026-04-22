@@ -1,8 +1,68 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Loader2, Clock, CheckCircle2, XCircle, ArrowRight, Trophy, Zap, ClipboardList, SlidersHorizontal } from 'lucide-react';
+import { Loader2, Clock, CheckCircle2, XCircle, ArrowRight, Trophy, Zap, ClipboardList, SlidersHorizontal, ChevronDown, Tag } from 'lucide-react';
 
 const API = '/api';
+
+function SelectMenu({ value, onChange, placeholder, options, icon: Icon = Tag, disabled = false, buttonClassName = '' }) {
+  const wrapRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const selected = options.find(o => String(o.value) === String(value));
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      const el = wrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  return (
+    <div ref={wrapRef} className="relative w-full min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(v => !v)}
+        className={`w-full min-w-0 px-3 py-2.5 bg-cockpit-panel/60 border border-cockpit-border rounded-lg text-sm outline-none flex items-center justify-between gap-2 ${
+          disabled ? 'opacity-50' : ''
+        } ${buttonClassName}`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <Icon size={14} className="text-gray-500 shrink-0" />
+          <span className={`truncate ${selected ? 'text-gray-200' : 'text-gray-500'}`}>
+            {selected ? selected.label : (placeholder || 'Select')}
+          </span>
+        </span>
+        <ChevronDown size={16} className={`text-gray-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <div className={`absolute left-0 right-0 mt-2 rounded-xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${open ? 'block' : 'hidden'}`}>
+        <div className="max-h-56 overflow-y-auto">
+          {options.map((o, idx) => (
+            <button
+              key={`${o.value}-${idx}`}
+              type="button"
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className={`w-full text-left px-3 py-2 hover:bg-[rgb(var(--overlay)/0.06)] ${
+                String(o.value) === String(value) ? 'bg-[rgb(var(--overlay)/0.05)]' : ''
+              }`}
+            >
+              <p className="text-xs font-semibold text-gray-200">{o.label}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Quiz() {
   const [searchParams] = useSearchParams();
@@ -121,14 +181,14 @@ export default function Quiz() {
     return (
       <div className="pb-20 px-4 lg:px-6 py-6">
         <div className="max-w-4xl">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="h-10 w-10 rounded-xl border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] flex items-center justify-center">
-              <ClipboardList size={18} className="text-cockpit-glow" />
+          <div className="mb-5">
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 rounded-2xl border border-cockpit-border bg-[rgb(var(--overlay)/0.06)] flex items-center justify-center">
+                <ClipboardList size={24} className="text-cockpit-glow" />
+              </div>
+              <h1 className="text-lg font-semibold text-gray-200 leading-none">Quiz</h1>
             </div>
-            <div>
-              <h1 className="text-lg font-semibold text-gray-200">Quiz</h1>
-              <p className="text-xs text-gray-500">Generate a practice set and track your accuracy.</p>
-            </div>
+            <p className="mt-2 ml-[60px] text-base text-gray-500 leading-relaxed">Generate a practice set and track your accuracy.</p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -159,29 +219,32 @@ export default function Quiz() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] text-gray-500 font-semibold">Difficulty</label>
-                    <div className="mt-1 relative">
-                      <SlidersHorizontal size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-                      <select
+                    <div className="mt-1">
+                      <SelectMenu
                         value={difficulty}
-                        onChange={e => setDifficulty(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2.5 bg-cockpit-panel/60 border border-cockpit-border rounded-lg text-sm outline-none"
-                      >
-                        <option value="easy">Easy</option>
-                        <option value="medium">Medium</option>
-                        <option value="hard">Hard</option>
-                      </select>
+                        onChange={setDifficulty}
+                        placeholder="Difficulty"
+                        options={[
+                          { value: 'easy', label: 'Easy' },
+                          { value: 'medium', label: 'Medium' },
+                          { value: 'hard', label: 'Hard' },
+                        ]}
+                        icon={SlidersHorizontal}
+                      />
                     </div>
                   </div>
 
                   <div>
                     <label className="text-[11px] text-gray-500 font-semibold">Questions</label>
-                    <select
-                      value={count}
-                      onChange={e => setCount(Number(e.target.value))}
-                      className="mt-1 w-full px-3 py-2.5 bg-cockpit-panel/60 border border-cockpit-border rounded-lg text-sm outline-none"
-                    >
-                      {[5, 10, 15, 20].map(n => <option key={n} value={n}>{n}</option>)}
-                    </select>
+                    <div className="mt-1">
+                      <SelectMenu
+                        value={count}
+                        onChange={(v) => setCount(Number(v))}
+                        placeholder="Count"
+                        options={[5, 10, 15, 20].map(n => ({ value: n, label: String(n) }))}
+                        icon={ClipboardList}
+                      />
+                    </div>
                   </div>
                 </div>
 

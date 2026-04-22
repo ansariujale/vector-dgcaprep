@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { BookOpen, Bookmark, FileText, Heart, Share2, Sparkles, X } from 'lucide-react';
+import { BookOpen, Bookmark, FileText, Heart, Share2, Sparkles, Trash2, X } from 'lucide-react';
 
 export default function ConceptCard({
   card,
@@ -28,15 +28,15 @@ export default function ConceptCard({
         }
       }}
       className={[
-        'break-inside-avoid inline-block w-full align-top mb-6 rounded-lg overflow-hidden',
-        'bg-cockpit-card/70 backdrop-blur-xl border border-cockpit-border',
-        'hover:border-[color:rgb(var(--cockpit-border)/0.24)] transition duration-200 ease-in-out transform hover:-translate-y-1',
+        'break-inside-avoid block w-full align-top mb-6 rounded-3xl overflow-hidden',
+        'bg-cockpit-card/95 backdrop-blur-xl border border-[color:rgb(var(--cockpit-border)/0.22)] shadow-none',
+        'hover:border-[color:rgb(var(--cockpit-border)/0.30)] transition duration-200 ease-in-out transform hover:scale-[1.02]',
         'focus:outline-none focus:ring-2 focus:ring-cockpit-glow/40',
         className,
       ].join(' ')}
     >
-      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
-        <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-black/10 border border-cockpit-border">
+      <div className="flex items-center gap-3 px-5 pt-5 pb-2.5">
+        <div className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-black/10 border border-cockpit-border">
           {isPdf ? (
             <FileText size={16} className="text-red-300" />
           ) : card?.type === 'ai' ? (
@@ -46,15 +46,15 @@ export default function ConceptCard({
           )}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold truncate">{card.title}</p>
-          <p className="text-xs text-gray-500">{isPdf ? 'PDF · ' : ''}{card.subject}</p>
+          <p className="text-sm font-extrabold tracking-tight text-[rgb(var(--text-primary))] truncate">{card.title}</p>
+          <p className="text-xs text-[rgb(var(--text-muted))]">{isPdf ? 'PDF · ' : ''}{card.subject}</p>
         </div>
 
         {isPdf ? (
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onOpenPdf?.(card); }}
-            className="px-2.5 py-1 bg-red-500/15 text-red-300 rounded-lg text-xs font-semibold hover:bg-red-500/25"
+            className="px-3 py-1.5 bg-red-500/15 text-red-300 rounded-xl text-xs font-semibold hover:bg-red-500/25"
           >
             Open
           </button>
@@ -62,18 +62,16 @@ export default function ConceptCard({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onQuiz?.(card); }}
-            className="px-2.5 py-1 bg-aviation-600/15 text-aviation-300 rounded-lg text-xs font-semibold hover:bg-aviation-600/25"
+            className="px-3 py-1.5 bg-aviation-600/15 text-aviation-300 rounded-xl text-xs font-semibold hover:bg-aviation-600/25"
           >
             Quiz
           </button>
         )}
       </div>
 
-      <div
-        className="px-4 pb-4 card-content relative overflow-hidden max-h-64"
-      >
+      <div className="px-5 pb-5 card-content relative overflow-hidden min-h-72 max-h-80">
         <ReactMarkdown>{card?.content || ''}</ReactMarkdown>
-        <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-cockpit-card/60 to-transparent" />
+        <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-cockpit-card/85 to-transparent" />
       </div>
     </div>
   );
@@ -90,12 +88,13 @@ export function ConceptCardModal({
   onShare,
   onQuiz,
   onOpenPdf,
+  onDelete,
 }) {
   const [copied, setCopied] = useState(false);
   const isPdf = card?.type === 'pdf';
 
   const sharePayload = useMemo(() => {
-    const title = card?.title || 'StudyHub';
+    const title = card?.title || 'Vector';
     const text = card?.content || '';
     return { title, text };
   }, [card?.content, card?.title]);
@@ -190,6 +189,27 @@ export function ConceptCardModal({
                 <Share2 size={16} className="text-gray-300" />
                 {copied ? 'Copied' : 'Share'}
               </button>
+              {!!onDelete && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await window.vectorConfirm?.({
+                      title: 'Move to Trash?',
+                      message: 'Are you sure you want to move this card to Trash?',
+                      confirmText: 'Move to Trash',
+                      cancelText: 'Cancel',
+                      variant: 'danger',
+                    });
+                    if (!ok) return;
+                    onDelete(card);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-cockpit-border bg-black/10 hover:bg-black/20 text-xs font-semibold text-gray-200 flex items-center gap-2"
+                  title="Move to trash"
+                >
+                  <Trash2 size={16} className="text-gray-300" />
+                  Delete
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
