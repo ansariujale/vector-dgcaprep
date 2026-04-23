@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import { Sparkles, Loader2, Brain, Flame, CheckCircle2, ArrowRight, BookOpen, Upload, FileText, ChevronLeft, ChevronUp, ChevronDown, Heart, Bookmark, Trash2, Hand } from 'lucide-react';
 import AircraftLoader from '../components/AircraftLoader';
 import ConceptCard, { ConceptCardModal } from '../components/ConceptCard';
+import { supabase, isSupabaseConfigured } from '../supabaseClient';
 
 const API = '/api';
 const DECK_HINT_KEY = 'vector.feed.deckHintSeen';
@@ -168,39 +169,83 @@ export default function Feed() {
     fetch(`${API}/quiz/daily/streak`).then(r => r.json()).then(d => setDailyStreak(d.streak)).catch(() => {});
     fetch(`${API}/quiz/daily`).then(r => r.json()).then(d => { if (d.date) setDailyQuiz(d); }).catch(() => {});
 
-    Promise.all([
-      fetch(`${API}/content`).then(r => r.json()).catch(() => []),
-      fetch(`${API}/user/data`).then(r => r.json()).catch(() => ({ saved: [], liked: [] })),
-    ]).then(([topics, userData]) => {
-      if (cancelled) return;
+    const run = async () => {
+      try {
+        if (!isSupabaseConfigured()) {
+          if (!cancelled) setLoading(false);
+          return;
+        }
 
-      const safeTopics = Array.isArray(topics) ? topics : [];
-      const safeUserData = userData && typeof userData === 'object' ? userData : { saved: [], liked: [] };
-      const trashedIds = localTrashIdSet();
+        const { data: userData } = await supabase.auth.getUser();
+        const userId = userData?.user?.id;
+        if (!userId) {
+          if (!cancelled) {
+            setCards([]);
+            setLiked({});
+            setSaved({});
+            setLoading(false);
+          }
+          return;
+        }
 
-      setCards(safeTopics.map(t => ({
-        id: t.id,
-        title: t.title || 'Untitled',
-        subject: t.subject || 'General',
-        content: t.notes || t.content || '',
-        type: t.source === 'external-pdf' ? 'pdf' : (t.source === 'ai' ? 'ai' : 'saved'),
-        pdfId: t.pdf_id,
-        source: t.source,
-      })).filter(c => !trashedIds.has(String(c.id))));
+        const [{ data: dbCards, error: cardsErr }, { data: dbState, error: stateErr }] = await Promise.all([
+          supabase
+            .from('cards')
+            .select('card_id, title, subject, content, source, document_id, created_at, trashed_at, deleted_at')
+            .eq('user_id', userId)
+            .is('trashed_at', null)
+            .is('deleted_at', null)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('card_state')
+            .select('card_id, saved, liked')
+            .eq('user_id', userId),
+        ]);
 
-      const likedMap = {};
-      const savedMap = {};
-      (safeUserData.liked || []).forEach(id => { likedMap[id] = true; });
-      (safeUserData.saved || []).forEach(id => { savedMap[id] = true; });
-      setLiked(likedMap);
-      setSaved(savedMap);
-    }).catch(() => {
-      if (cancelled) return;
-      setCards([]);
-    }).finally(() => {
-      if (cancelled) return;
-      setLoading(false);
-    });
+        if (cardsErr) throw cardsErr;
+        if (stateErr) throw stateErr;
+
+        const trashedIds = localTrashIdSet();
+        const safeCards = Array.isArray(dbCards) ? dbCards : [];
+        const safeState = Array.isArray(dbState) ? dbState : [];
+
+        const likedMap = {};
+        const savedMap = {};
+        safeState.forEach((row) => {
+          const id = String(row.card_id);
+          if (row.liked) likedMap[id] = true;
+          if (row.saved) savedMap[id] = true;
+        });
+
+        const mapped = safeCards
+          .map((t) => ({
+            id: String(t.card_id),
+            title: t.title || 'Untitled',
+            subject: t.subject || 'General',
+            content: t.content || '',
+            type: t.source === 'external-pdf' ? 'pdf' : (t.source === 'ai' ? 'ai' : 'saved'),
+            pdfId: t.document_id ?? null,
+            source: t.source,
+          }))
+          .filter((c) => !trashedIds.has(String(c.id)));
+
+        if (!cancelled) {
+          setCards(mapped);
+          setLiked(likedMap);
+          setSaved(savedMap);
+          setLoading(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setCards([]);
+          setLiked({});
+          setSaved({});
+          setLoading(false);
+        }
+      }
+    };
+
+    run();
 
     return () => { cancelled = true; };
   }, []);
@@ -239,76 +284,72 @@ export default function Feed() {
   };
 
   const toggleLike = async (id) => {
-    setLiked(p => ({ ...p, [id]: !p[id] }));
+    let nextLiked = false;
+    setLiked((p) => {
+      nextLiked = !p[id];
+      return { ...p, [id]: nextLiked };
+    });
     try {
-      await fetch(`${API}/user/like`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cardId: id }),
-      });
-    } catch (e) {}
+      if (!isSupabaseConfigured()) return;
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) return;
+      const { error } = await supabase
+        .from('card_state')
+        .upsert({ user_id: userId, card_id: String(id), liked: nextLiked }, { onConflict: 'user_id,card_id' });
+      if (error) throw error;
+    } catch {
+      setLiked((p) => ({ ...p, [id]: !nextLiked }));
+    }
   };
 
   const toggleSave = async (id) => {
-    setSaved(p => ({ ...p, [id]: !p[id] }));
+    let nextSaved = false;
+    setSaved((p) => {
+      nextSaved = !p[id];
+      return { ...p, [id]: nextSaved };
+    });
     try {
-      await fetch(`${API}/user/save`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cardId: id }),
-      });
-    } catch (e) {}
+      if (!isSupabaseConfigured()) return;
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) return;
+      const { error } = await supabase
+        .from('card_state')
+        .upsert({ user_id: userId, card_id: String(id), saved: nextSaved }, { onConflict: 'user_id,card_id' });
+      if (error) throw error;
+    } catch {
+      setSaved((p) => ({ ...p, [id]: !nextSaved }));
+    }
   };
 
   const deleteCard = async (card) => {
-    const id = Number(card?.id);
-    if (!Number.isFinite(id)) {
-      upsertLocalTrashFromCard(card);
-      setCards(prev => prev.filter(c => c.id !== card?.id));
-      setActiveCard(null);
-      window.vectorToast?.({ variant: 'success', title: 'Moved to Trash', message: 'Card moved to Trash.' });
-      return;
-    }
+    const id = card?.id;
+    if (!id) return;
+    upsertLocalTrashFromCard(card);
+    setCards(prev => prev.filter(c => String(c.id) !== String(id)));
+    setActiveCard(null);
+
     try {
-      const res = await fetch(`${API}/content/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        const msg = data?.error || `Server returned ${res.status}.`;
-        upsertLocalTrashFromCard(card);
-        setCards(prev => prev.filter(c => c.id !== id));
-        setActiveCard(null);
-        window.vectorToast?.({
-          variant: 'error',
-          title: 'Server delete failed',
-          message: `${msg}\nMoved to Trash locally so it won’t come back on reload.`,
-        });
-        return;
-      }
+      if (!isSupabaseConfigured()) throw new Error('Supabase not configured');
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) throw new Error('No user');
+      const { error } = await supabase
+        .from('cards')
+        .update({ trashed_at: new Date().toISOString() })
+        .eq('user_id', userId)
+        .eq('card_id', String(id));
+      if (error) throw error;
+      removeLocalTrashById(id);
+      window.vectorToast?.({ variant: 'success', title: 'Moved to Trash', message: 'Card moved to Trash.' });
     } catch (e) {
-      upsertLocalTrashFromCard(card);
-      setCards(prev => prev.filter(c => c.id !== id));
-      setActiveCard(null);
       window.vectorToast?.({
         variant: 'error',
-        title: 'Offline / server not reachable',
+        title: 'Move to Trash failed',
         message: 'Moved to Trash locally so it won’t come back on reload.',
       });
-      return;
     }
-    removeLocalTrashById(id);
-    setCards(prev => prev.filter(c => c.id !== id));
-    setLiked(prev => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    setSaved(prev => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    setActiveCard(null);
-    window.vectorToast?.({ variant: 'success', title: 'Moved to Trash', message: 'Card moved to Trash.' });
   };
 
   const filteredCards = activeSubject === 'All'

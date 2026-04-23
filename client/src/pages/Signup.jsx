@@ -1,36 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Lock, UserPlus, User, Phone, Mail, GraduationCap, Users, Image, BadgeInfo, Upload, ChevronDown } from 'lucide-react';
-
-function ensureDefaultUser() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    if (raw) return;
-    localStorage.setItem('vector.users', JSON.stringify([{
-      username: 'admin',
-      password: 'admin123',
-      name: 'Admin',
-      age: '26',
-      email: 'admin@vector.local',
-      phone: '+91 7977271728',
-      gender: 'Male',
-      college: 'Thakur Institute of Aviation Technology',
-      avatarDataUrl: '',
-      bio: '',
-      role: 'admin',
-    }]));
-  } catch {}
-}
-
-function getUsers() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
+import { ArrowRight, Eye, EyeOff, UserPlus, Image, BadgeInfo, Upload, ChevronDown } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from '../supabaseClient';
 
 function InlineSelectMenu({ value, onChange, placeholder, options }) {
   const wrapRef = useRef(null);
@@ -83,12 +54,6 @@ function InlineSelectMenu({ value, onChange, placeholder, options }) {
   );
 }
 
-function setUsers(users) {
-  try {
-    localStorage.setItem('vector.users', JSON.stringify(users));
-  } catch {}
-}
-
 export default function Signup() {
   const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
@@ -103,10 +68,10 @@ export default function Signup() {
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
-  const [step, setStep] = useState(1);
   const [profileOpen, setProfileOpen] = useState(false);
   const [avatarDataUrl, setAvatarDataUrl] = useState('');
   const [bio, setBio] = useState('');
+  const [loading, setLoading] = useState(false);
   const avatarInputRef = useRef(null);
 
   const collegeOptions = useMemo(() => ([
@@ -119,10 +84,13 @@ export default function Signup() {
   ]), []);
 
   useEffect(() => {
-    ensureDefaultUser();
-    try {
-      if (localStorage.getItem('vector.session')) navigate('/app', { replace: true });
-    } catch {}
+    if (!isSupabaseConfigured()) {
+      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      return;
+    }
+    supabase.auth.getSession().then(({ data }) => {
+      if (data?.session) navigate('/app', { replace: true });
+    }).catch(() => {});
   }, [navigate]);
 
   const step1Ok = useMemo(() => {
@@ -159,28 +127,6 @@ export default function Signup() {
     if (password !== confirm) return false;
     return true;
   }, [step1Ok, passwordIssues.length, password, confirm]);
-
-  const goNext = () => {
-    setError('');
-    const name = fullName.trim();
-    const usernameLower = username.trim().toLowerCase();
-    const phoneDigits = phone.replace(/\D/g, '');
-    const emailLower = email.trim().toLowerCase();
-    const resolvedCollege = college === 'Other' ? collegeOther.trim() : college;
-
-    if (name.length < 3) return setError('Name must be at least 3 characters.');
-    if (!/^[a-z0-9_.]{3,20}$/.test(usernameLower)) return setError('Username must be 3–20 characters (letters, numbers, _ or .).');
-    if (phoneDigits.length < 8) return setError('Phone number looks too short.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) return setError('Enter a valid email address.');
-    if (!gender) return setError('Select your gender.');
-    if (!resolvedCollege) return setError('Select your college.');
-    setStep(2);
-  };
-
-  const goBack = () => {
-    setError('');
-    setStep(1);
-  };
 
   const setAvatarFromFile = async (file) => {
     if (!file) return;
@@ -221,10 +167,18 @@ export default function Signup() {
     setAvatarDataUrl(compressed);
   };
 
-  const submit = (e) => {
+  const signUpGoogle = async () => {
+    setError('');
+    if (!isSupabaseConfigured()) return;
+    await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + '/app' },
+    });
+  };
+
+  const submit = async (e) => {
     e.preventDefault();
     setError('');
-    if (step === 1) return goNext();
     const name = fullName.trim();
     const usernameLower = username.trim().toLowerCase();
     const phoneDigits = phone.replace(/\D/g, '');
@@ -246,33 +200,80 @@ export default function Signup() {
       setError('Passwords do not match.');
       return;
     }
-    const users = getUsers();
-    if (users.some(x => x && String(x.username || '').toLowerCase() === usernameLower)) {
-      setError('Username already exists.');
-      return;
-    }
-    if (users.some(x => x && String(x.email || '').toLowerCase() === emailLower)) {
-      setError('An account with this email already exists.');
-      return;
-    }
-    const next = [...users, {
-      username: usernameLower,
-      password,
-      name,
-      age: ageRaw ? ageNum : '',
-      phone: phoneDigits,
-      email: emailLower,
-      gender,
-      college: resolvedCollege,
-      avatarDataUrl,
-      bio: bio.trim(),
-      role: 'student',
-    }];
-    setUsers(next);
+    if (!isSupabaseConfigured()) return;
+
     try {
-      localStorage.setItem('vector.session', usernameLower);
+      localStorage.setItem('vector.pendingProfile', JSON.stringify({
+        email: emailLower,
+        username: usernameLower,
+        name,
+        phone: phoneDigits,
+        gender,
+        college: resolvedCollege,
+        age: ageRaw ? ageNum : null,
+        bio: bio.trim(),
+        avatar_path: avatarDataUrl || null,
+      }));
     } catch {}
-    navigate('/app', { replace: true });
+
+    setLoading(true);
+    const { data, error: err } = await supabase.auth.signUp({
+      email: emailLower,
+      password,
+      options: {
+        emailRedirectTo: window.location.origin + '/verified',
+        data: {
+          full_name: name,
+          username: usernameLower,
+          phone: phoneDigits,
+          age: ageRaw ? ageNum : null,
+          gender,
+          college: resolvedCollege,
+          bio: bio.trim(),
+          avatar_path: avatarDataUrl || null,
+        },
+      },
+    });
+    if (err) {
+      setLoading(false);
+      setError(err.message || 'Failed to create account.');
+      return;
+    }
+
+    const userId = data?.user?.id;
+    const session = data?.session;
+    if (userId && session) {
+      const { error: profileErr } = await supabase
+        .from('profiles')
+        .upsert({
+          user_id: userId,
+          username: usernameLower,
+          name,
+          age: ageRaw ? ageNum : null,
+          phone: phoneDigits,
+          gender,
+          college: resolvedCollege,
+          bio: bio.trim(),
+          avatar_path: avatarDataUrl || null,
+        }, { onConflict: 'user_id' });
+
+      if (profileErr) {
+        window.vectorToast?.({ variant: 'error', title: 'Profile not saved', message: profileErr.message || 'Account created, but profile fields could not be saved.' });
+      } else {
+        try { localStorage.removeItem('vector.pendingProfile'); } catch {}
+      }
+      setLoading(false);
+      navigate('/app', { replace: true });
+      return;
+    }
+
+    setLoading(false);
+    window.vectorToast?.({
+      variant: 'info',
+      title: 'Check your email',
+      message: 'Your account was created. Please verify your email, then sign in.',
+    });
+    navigate('/login', { replace: true });
   };
 
   return (
@@ -296,267 +297,265 @@ export default function Signup() {
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className={`h-1.5 w-10 rounded-full ${step === 1 ? 'bg-amber-400' : 'bg-white/10'}`} />
-              <div className={`h-1.5 w-10 rounded-full ${step === 2 ? 'bg-amber-400' : 'bg-white/10'}`} />
+          <form onSubmit={submit} className="mt-6 space-y-4">
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Full name</p>
+              <div className="border-b border-white/10 pb-2">
+                <input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Your name"
+                  className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  autoComplete="name"
+                />
+              </div>
             </div>
-            <p className="text-[11px] text-gray-500 font-semibold">Step {step} / 2</p>
-          </div>
 
-          <form onSubmit={submit} className="mt-5 space-y-3">
-            <div key={step} className="page-slide-in">
-              {step === 1 && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <User size={18} className="text-gray-500" />
-                      <input
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Full name"
-                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                        autoComplete="name"
-                      />
-                    </div>
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <UserPlus size={18} className="text-gray-500" />
-                      <input
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Username"
-                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                        autoComplete="username"
-                      />
-                    </div>
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Username</p>
+              <div className="border-b border-white/10 pb-2">
+                <input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="username"
+                  className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  autoComplete="username"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Phone</p>
+              <div className="border-b border-white/10 pb-2">
+                <input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Phone number"
+                  className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  autoComplete="tel"
+                  inputMode="tel"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Email</p>
+              <div className="border-b border-white/10 pb-2">
+                <input
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  autoComplete="email"
+                  inputMode="email"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-gray-500">Gender</p>
+                <div className="border-b border-white/10 pb-2">
+                  <InlineSelectMenu
+                    value={gender}
+                    onChange={setGender}
+                    placeholder="Gender"
+                    options={[
+                      { value: '', label: 'Gender' },
+                      { value: 'Male', label: 'Male' },
+                      { value: 'Female', label: 'Female' },
+                      { value: 'Other', label: 'Other' },
+                    ]}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-gray-500">Age</p>
+                <div className="border-b border-white/10 pb-2">
+                  <input
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                    placeholder="Optional"
+                    className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                    inputMode="numeric"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">College</p>
+              <div className="border-b border-white/10 pb-2">
+                <InlineSelectMenu
+                  value={college}
+                  onChange={setCollege}
+                  placeholder="College"
+                  options={collegeOptions.map(o => ({
+                    value: o,
+                    label: o ? o : 'College',
+                  }))}
+                />
+              </div>
+            </div>
+
+            {college === 'Other' && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-gray-500">College name</p>
+                <div className="border-b border-white/10 pb-2">
+                  <input
+                    value={collegeOther}
+                    onChange={(e) => setCollegeOther(e.target.value)}
+                    placeholder="Your college"
+                    className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Password</p>
+              <div className="border-b border-white/10 pb-2 flex items-center gap-3">
+                <input
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Create a strong password"
+                  className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  type={show ? 'text' : 'password'}
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShow(v => !v)}
+                  className="text-gray-500 hover:text-gray-200 transition-colors"
+                  aria-label={show ? 'Hide password' : 'Show password'}
+                >
+                  {show ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+
+            {password && (
+              <div className="rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-[11px] text-gray-300">
+                <div className="flex items-center gap-2 text-gray-400">
+                  <BadgeInfo size={14} className="text-gray-500" />
+                  <span>Password requirements</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <span className={`px-2 py-1 rounded-full border ${password.length >= 8 ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>8+ chars</span>
+                  <span className={`px-2 py-1 rounded-full border ${/[A-Z]/.test(password) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>A-Z</span>
+                  <span className={`px-2 py-1 rounded-full border ${/[0-9]/.test(password) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>0-9</span>
+                  <span className={`px-2 py-1 rounded-full border ${/[^A-Za-z0-9]/.test(password) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>special</span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Confirm password</p>
+              <div className="border-b border-white/10 pb-2">
+                <input
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  placeholder="Repeat password"
+                  className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                  type={show ? 'text' : 'password'}
+                  autoComplete="new-password"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setProfileOpen(v => !v)}
+              className="w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-sm font-semibold text-gray-200 hover:bg-white/10 transition-all duration-200 inline-flex items-center justify-center gap-2"
+            >
+              <Image size={16} className="text-gray-400" />
+              {profileOpen ? 'Hide profile (optional)' : 'Add profile (optional)'}
+            </button>
+
+            {profileOpen && (
+              <div className="space-y-3 page-slide-in">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    setAvatarFromFile(f).catch(() => setError('Could not process image.'));
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="w-full rounded-2xl bg-[#0F0F10]/40 border border-white/10 px-4 py-3 hover:bg-white/5 transition-all duration-200 flex items-center gap-3"
+                >
+                  <div className="h-10 w-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center overflow-hidden">
+                    {avatarDataUrl ? (
+                      <img src={avatarDataUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <Image size={18} className="text-gray-500" />
+                    )}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <Phone size={18} className="text-gray-500" />
-                      <input
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Phone"
-                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                        autoComplete="tel"
-                        inputMode="tel"
-                      />
-                    </div>
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <Mail size={18} className="text-gray-500" />
-                      <input
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email"
-                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                        autoComplete="email"
-                        inputMode="email"
-                      />
-                    </div>
+                  <div className="flex-1 min-w-0 text-left">
+                    <p className="text-sm font-semibold text-gray-200">Upload profile photo</p>
+                    <p className="text-[11px] text-gray-500 truncate">PNG/JPG · max 2MB</p>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <Users size={18} className="text-gray-500" />
-                      <InlineSelectMenu
-                        value={gender}
-                        onChange={setGender}
-                        placeholder="Gender"
-                        options={[
-                          { value: '', label: 'Gender' },
-                          { value: 'Male', label: 'Male' },
-                          { value: 'Female', label: 'Female' },
-                          { value: 'Other', label: 'Other' },
-                        ]}
-                      />
-                    </div>
-
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <BadgeInfo size={18} className="text-gray-500" />
-                      <input
-                        value={age}
-                        onChange={(e) => setAge(e.target.value)}
-                        placeholder="Age (optional)"
-                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                        inputMode="numeric"
-                      />
-                    </div>
-
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <GraduationCap size={18} className="text-gray-500" />
-                      <InlineSelectMenu
-                        value={college}
-                        onChange={setCollege}
-                        placeholder="College"
-                        options={collegeOptions.map(o => ({
-                          value: o,
-                          label: o ? o : 'College',
-                        }))}
-                      />
-                    </div>
-                  </div>
-
-                  {college === 'Other' && (
-                    <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                      <GraduationCap size={18} className="text-gray-500" />
-                      <input
-                        value={collegeOther}
-                        onChange={(e) => setCollegeOther(e.target.value)}
-                        placeholder="College name"
-                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                      />
-                    </div>
-                  )}
-
+                  <Upload size={16} className="text-gray-500" />
+                </button>
+                {avatarDataUrl && (
                   <button
                     type="button"
-                    onClick={goNext}
-                    className="w-full rounded-2xl bg-amber-500 text-black py-3 text-base font-semibold hover:bg-amber-400 transition-all duration-200 inline-flex items-center justify-center gap-2 hover:scale-[1.01]"
+                    onClick={() => setAvatarDataUrl('')}
+                    className="w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition-all duration-200"
                   >
-                    Continue
-                    <ArrowRight size={18} />
+                    Remove photo
                   </button>
+                )}
+                <div className="rounded-2xl bg-[#0F0F10]/40 border border-white/10 px-4 py-3">
+                  <textarea
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Short bio (optional)"
+                    className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full resize-none"
+                    rows={3}
+                  />
                 </div>
-              )}
-
-              {step === 2 && (
-                <div className="space-y-3">
-                  <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                    <Lock size={18} className="text-gray-500" />
-                    <input
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Password"
-                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                      type={show ? 'text' : 'password'}
-                      autoComplete="new-password"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShow(v => !v)}
-                      className="text-gray-500 hover:text-gray-200 transition-colors"
-                      aria-label={show ? 'Hide password' : 'Show password'}
-                    >
-                      {show ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
-                  </div>
-
-                  {password && (
-                    <div className="rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-[11px] text-gray-300">
-                      <div className="flex items-center gap-2 text-gray-400">
-                        <BadgeInfo size={14} className="text-gray-500" />
-                        <span>Password requirements</span>
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <span className={`px-2 py-1 rounded-full border ${password.length >= 8 ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>8+ chars</span>
-                        <span className={`px-2 py-1 rounded-full border ${/[A-Z]/.test(password) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>A-Z</span>
-                        <span className={`px-2 py-1 rounded-full border ${/[0-9]/.test(password) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>0-9</span>
-                        <span className={`px-2 py-1 rounded-full border ${/[^A-Za-z0-9]/.test(password) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>special</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                    <Lock size={18} className="text-gray-500" />
-                    <input
-                      value={confirm}
-                      onChange={(e) => setConfirm(e.target.value)}
-                      placeholder="Confirm password"
-                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                      type={show ? 'text' : 'password'}
-                      autoComplete="new-password"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setProfileOpen(v => !v)}
-                    className="w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-sm font-semibold text-gray-200 hover:bg-white/10 transition-all duration-200 inline-flex items-center justify-center gap-2"
-                  >
-                    <Image size={16} className="text-gray-400" />
-                    {profileOpen ? 'Hide profile (optional)' : 'Add profile (optional)'}
-                  </button>
-
-                  {profileOpen && (
-                    <div className="space-y-3 page-slide-in">
-                      <input
-                        ref={avatarInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          setAvatarFromFile(f).catch(() => setError('Could not process image.'));
-                          e.target.value = '';
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => avatarInputRef.current?.click()}
-                        className="w-full rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 hover:bg-white/5 transition-all duration-200 flex items-center gap-3"
-                      >
-                        <div className="h-10 w-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center overflow-hidden">
-                          {avatarDataUrl ? (
-                            <img src={avatarDataUrl} alt="" className="h-full w-full object-cover" />
-                          ) : (
-                            <Image size={18} className="text-gray-500" />
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0 text-left">
-                          <p className="text-sm font-semibold text-gray-200">Upload profile photo</p>
-                          <p className="text-[11px] text-gray-500 truncate">PNG/JPG · max 2MB</p>
-                        </div>
-                        <Upload size={16} className="text-gray-500" />
-                      </button>
-                      {avatarDataUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setAvatarDataUrl('')}
-                          className="w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition-all duration-200"
-                        >
-                          Remove photo
-                        </button>
-                      )}
-                      <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3">
-                        <textarea
-                          value={bio}
-                          onChange={(e) => setBio(e.target.value)}
-                          placeholder="Short bio (optional)"
-                          className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full resize-none"
-                          rows={3}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={goBack}
-                      className="rounded-2xl bg-white/5 border border-white/10 py-3 text-sm font-semibold text-gray-200 hover:bg-white/10 transition-all duration-200"
-                    >
-                      Back
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={!canSubmit}
-                      className="rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-all duration-200 disabled:opacity-50 inline-flex items-center justify-center gap-2 hover:scale-[1.01]"
-                    >
-                      Create
-                      <ArrowRight size={16} />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+              </div>
+            )}
 
             {error && (
               <div className="rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-red-300">
                 {error}
               </div>
             )}
+
+            <button
+              type="submit"
+              disabled={!canSubmit || loading}
+              className="w-full rounded-2xl bg-amber-500 text-black py-3 text-base font-semibold hover:bg-amber-400 transition-all duration-200 disabled:opacity-50 inline-flex items-center justify-center gap-2 hover:scale-[1.01]"
+            >
+              {loading ? 'Creating…' : 'Create account'}
+              <ArrowRight size={18} />
+            </button>
           </form>
+
+          <div className="mt-6 flex flex-col items-center justify-center">
+            <p className="text-xs text-gray-500 mb-3 font-medium">Or continue with</p>
+            <button
+              type="button"
+              onClick={signUpGoogle}
+              className="h-11 w-11 rounded-full bg-white flex items-center justify-center hover:scale-105 transition-transform shadow-lg"
+              aria-label="Continue with Google"
+            >
+              <svg className="w-5 h-5" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+              </svg>
+            </button>
+          </div>
 
           <div className="mt-5 flex items-center justify-between gap-3 text-sm">
             <Link to="/" className="text-gray-400 hover:text-gray-200 transition-colors">Back to home</Link>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { ArrowRight, Compass, FileText, Layers, Upload, Plane, Info } from 'lucide-react';
+import { ArrowRight, Compass, FileText, Layers, Upload, Plane } from 'lucide-react';
 
 export default function Home() {
   return (
@@ -46,10 +46,6 @@ export default function Home() {
 
         <div className="mt-12 grid lg:grid-cols-2 gap-10 items-start">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 text-[11px] font-semibold text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Premium UI by default</span>
-            </div>
             <h1 className="mt-4 font-extrabold tracking-tight leading-[1.26] text-3xl sm:text-4xl lg:text-5xl">
               A clean, focused workspace for exams.
             </h1>
@@ -65,16 +61,6 @@ export default function Home() {
                 Already have an account?{' '}
                 <a href="/login" className="text-gray-200 font-semibold hover:text-white transition-colors">Sign in</a>
               </div>
-            </div>
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#161618]/90 border border-white/10 px-3 py-2 text-[11px] text-gray-400">
-              <Info size={14} className="text-gray-500" />
-              <span className="whitespace-nowrap">
-                Demo admin login:
-                {' '}
-                <span className="text-gray-200 font-semibold">admin</span>
-                {' / '}
-                <span className="text-gray-200 font-semibold">admin123</span>
-              </span>
             </div>
           </div>
 

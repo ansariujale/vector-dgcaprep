@@ -13,40 +13,10 @@ import {
 } from 'lucide-react';
 import AircraftLoader from '../components/AircraftLoader';
 import ConceptCard, { ConceptCardModal } from '../components/ConceptCard';
+import { supabase, isSupabaseConfigured } from '../supabaseClient';
 
 const API = '/api';
 const VALID_PROFILE_TABS = new Set(['overview', 'time', 'topics', 'quiz', 'saved', 'liked', 'trash', 'activity', 'settings']);
-
-function getSessionId() {
-  try {
-    const v = localStorage.getItem('vector.session');
-    return v ? String(v) : '';
-  } catch {
-    return '';
-  }
-}
-
-function getUsers() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function setUsers(users) {
-  try {
-    localStorage.setItem('vector.users', JSON.stringify(users));
-  } catch {}
-}
-
-function findCurrentUser(users, sessionId) {
-  if (!sessionId) return null;
-  const id = sessionId.toLowerCase();
-  return users.find(u => u && (String(u.username || '').toLowerCase() === id || String(u.email || '').toLowerCase() === id)) || null;
-}
 
 function passwordIssues(password) {
   const issues = [];
@@ -358,6 +328,7 @@ export default function Profile() {
 function SettingsTab({ onLogout }) {
   const [mode, setMode] = useState('username');
   const [currentPassword, setCurrentPassword] = useState('');
+  const [email, setEmail] = useState('');
 
   const [newUsername, setNewUsername] = useState('');
   const [usernameMsg, setUsernameMsg] = useState('');
@@ -369,53 +340,61 @@ function SettingsTab({ onLogout }) {
   const [passwordErr, setPasswordErr] = useState('');
 
   useEffect(() => {
-    const users = getUsers();
-    const sessionId = getSessionId();
-    const u = findCurrentUser(users, sessionId);
-    setNewUsername(String(u?.username || '').toLowerCase());
+    if (!isSupabaseConfigured()) return;
+    const run = async () => {
+      const { data: userData } = await supabase.auth.getUser();
+      const u = userData?.user;
+      if (!u?.id) return;
+      setEmail(String(u.email || ''));
+      const { data } = await supabase
+        .from('profiles')
+        .select('username')
+        .eq('user_id', u.id)
+        .maybeSingle();
+      setNewUsername(String(data?.username || '').toLowerCase());
+    };
+    run();
   }, []);
 
-  const saveUsername = () => {
+  const verifyCurrentPasswordIfPossible = async () => {
+    const pwd = String(currentPassword || '');
+    if (!pwd) return true;
+    if (!email) return false;
+    const { error: err } = await supabase.auth.signInWithPassword({ email, password: pwd });
+    return !err;
+  };
+
+  const saveUsername = async () => {
     setUsernameMsg('');
     setUsernameErr('');
-    const users = getUsers();
-    const sessionId = getSessionId();
-    if (!sessionId) return setUsernameErr('You are not logged in.');
-    const idx = users.findIndex(u => u && (String(u.username || '').toLowerCase() === sessionId.toLowerCase() || String(u.email || '').toLowerCase() === sessionId.toLowerCase()));
-    if (idx < 0) return setUsernameErr('Account not found.');
-    const me = users[idx];
-    if (String(me.password || '') !== String(currentPassword)) return setUsernameErr('Current password is incorrect.');
-
+    if (!isSupabaseConfigured()) return setUsernameErr('Supabase is not configured.');
+    const { data: userData } = await supabase.auth.getUser();
+    const u = userData?.user;
+    if (!u?.id) return setUsernameErr('You are not logged in.');
+    const okPwd = await verifyCurrentPasswordIfPossible();
+    if (!okPwd && currentPassword) return setUsernameErr('Current password is incorrect.');
     const nextUsername = newUsername.trim().toLowerCase();
     if (!/^[a-z0-9_.]{3,20}$/.test(nextUsername)) return setUsernameErr('Username must be 3–20 characters (letters, numbers, _ or .).');
-    if (users.some((u, i) => i !== idx && u && String(u.username || '').toLowerCase() === nextUsername)) return setUsernameErr('That username is already taken.');
-
-    const next = [...users];
-    next[idx] = { ...next[idx], username: nextUsername };
-    setUsers(next);
-    try {
-      localStorage.setItem('vector.session', nextUsername);
-    } catch {}
+    const { error: err } = await supabase.from('profiles').update({ username: nextUsername }).eq('user_id', u.id);
+    if (err) {
+      const msg = String(err.message || '');
+      if (msg.toLowerCase().includes('duplicate') || msg.toLowerCase().includes('unique')) return setUsernameErr('That username is already taken.');
+      return setUsernameErr(msg || 'Failed to update username.');
+    }
     setUsernameMsg('Username updated.');
   };
 
-  const savePassword = () => {
+  const savePassword = async () => {
     setPasswordMsg('');
     setPasswordErr('');
-    const users = getUsers();
-    const sessionId = getSessionId();
-    if (!sessionId) return setPasswordErr('You are not logged in.');
-    const idx = users.findIndex(u => u && (String(u.username || '').toLowerCase() === sessionId.toLowerCase() || String(u.email || '').toLowerCase() === sessionId.toLowerCase()));
-    if (idx < 0) return setPasswordErr('Account not found.');
-    const me = users[idx];
-    if (String(me.password || '') !== String(currentPassword)) return setPasswordErr('Current password is incorrect.');
+    if (!isSupabaseConfigured()) return setPasswordErr('Supabase is not configured.');
+    const okPwd = await verifyCurrentPasswordIfPossible();
+    if (!okPwd && currentPassword) return setPasswordErr('Current password is incorrect.');
     const issues = passwordIssues(newPassword);
     if (issues.length > 0) return setPasswordErr(`Password must include: ${issues.join(', ')}.`);
     if (newPassword !== confirmPassword) return setPasswordErr('Passwords do not match.');
-
-    const next = [...users];
-    next[idx] = { ...next[idx], password: newPassword };
-    setUsers(next);
+    const { error: err } = await supabase.auth.updateUser({ password: newPassword });
+    if (err) return setPasswordErr(err.message || 'Failed to update password.');
     setPasswordMsg('Password updated.');
     setNewPassword('');
     setConfirmPassword('');

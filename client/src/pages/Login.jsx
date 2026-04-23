@@ -1,114 +1,74 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Lock, User, BadgeInfo, KeyRound } from 'lucide-react';
-
-function ensureDefaultUser() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    if (raw) return;
-    localStorage.setItem('vector.users', JSON.stringify([{
-      username: 'admin',
-      password: 'admin123',
-      name: 'Admin',
-      age: '',
-      email: 'admin@vector.local',
-      phone: '',
-      gender: '',
-      college: '',
-      avatarDataUrl: '',
-      bio: '',
-      role: 'admin',
-    }]));
-  } catch {}
-}
-
-function getUsers() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function setUsers(users) {
-  try {
-    localStorage.setItem('vector.users', JSON.stringify(users));
-  } catch {}
-}
+import { ArrowRight, Eye, EyeOff, Lock, BadgeInfo, KeyRound } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from '../supabaseClient';
 
 export default function Login() {
   const navigate = useNavigate();
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [forgotOpen, setForgotOpen] = useState(false);
   const [resetId, setResetId] = useState('');
-  const [resetPassword, setResetPassword] = useState('');
-  const [resetConfirm, setResetConfirm] = useState('');
   const [resetError, setResetError] = useState('');
   const [resetSuccess, setResetSuccess] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    ensureDefaultUser();
-    try {
-      if (localStorage.getItem('vector.session')) navigate('/app', { replace: true });
-    } catch {}
+    if (!isSupabaseConfigured()) {
+      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      return;
+    }
+    supabase.auth.getSession().then(({ data }) => {
+      if (data?.session) navigate('/app', { replace: true });
+    }).catch(() => {});
   }, [navigate]);
 
   const canSubmit = useMemo(() => username.trim().length > 0 && password.length > 0, [username, password]);
-  const resetIssues = useMemo(() => {
-    const issues = [];
-    if (resetPassword.length < 8) issues.push('At least 8 characters');
-    if (!/[A-Z]/.test(resetPassword)) issues.push('One uppercase letter');
-    if (!/[0-9]/.test(resetPassword)) issues.push('One number');
-    if (!/[^A-Za-z0-9]/.test(resetPassword)) issues.push('One special character');
-    return issues;
-  }, [resetPassword]);
+  const canSendReset = useMemo(() => resetId.trim().includes('@'), [resetId]);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setError('');
-    const u = username.trim();
-    const id = u.toLowerCase();
-    const users = getUsers();
-    const found = users.find(x => x && (String(x.username || '').toLowerCase() === id || String(x.email || '').toLowerCase() === id) && x.password === password);
-    if (!found) {
-      setError('Invalid username or password.');
+    if (!isSupabaseConfigured()) return;
+    const email = username.trim().toLowerCase();
+    if (!email.includes('@')) {
+      setError('Use your email address or sign in with Google.');
       return;
     }
-    try {
-      localStorage.setItem('vector.session', String(found.username || id));
-    } catch {}
+    setLoading(true);
+    const { error: err } = await supabase.auth.signInWithPassword({ email, password });
+    setLoading(false);
+    if (err) {
+      setError(err.message || 'Failed to sign in.');
+      return;
+    }
     navigate('/app', { replace: true });
   };
 
-  const doReset = (e) => {
+  const doReset = async (e) => {
     e.preventDefault();
     setResetError('');
     setResetSuccess('');
 
-    const id = resetId.trim().toLowerCase();
-    if (!id) return setResetError('Enter your username or email.');
-    if (resetIssues.length > 0) return setResetError(`Password must include: ${resetIssues.join(', ')}.`);
-    if (resetPassword !== resetConfirm) return setResetError('Passwords do not match.');
-
-    const users = getUsers();
-    const idx = users.findIndex(x => x && (String(x.username || '').toLowerCase() === id || String(x.email || '').toLowerCase() === id));
-    if (idx < 0) return setResetError('No account found with that username/email.');
-
-    const next = [...users];
-    next[idx] = { ...next[idx], password: resetPassword };
-    setUsers(next);
-    setResetSuccess('Password updated. You can sign in now.');
-    setUsername(String(next[idx]?.username || ''));
-    setPassword(resetPassword);
+    if (!isSupabaseConfigured()) return;
+    const email = resetId.trim().toLowerCase();
+    if (!email.includes('@')) return setResetError('Enter your email address.');
+    const { error: err } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/login' });
+    if (err) return setResetError(err.message || 'Failed to send reset email.');
+    setResetSuccess('Password reset link sent. Check your email.');
     setForgotOpen(false);
     setResetId('');
-    setResetPassword('');
-    setResetConfirm('');
+  };
+
+  const signInGoogle = async () => {
+    setError('');
+    if (!isSupabaseConfigured()) return;
+    await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + '/app' },
+    });
   };
 
   return (
@@ -132,36 +92,41 @@ export default function Login() {
             </div>
           </div>
 
-          <form onSubmit={submit} className="mt-6 space-y-3">
-            <div className="rounded-2xl bg-[#0F0F10] border border-white/10 px-4 py-3 flex items-center gap-3">
-              <User size={18} className="text-gray-500" />
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Username or email"
-                className="bg-transparent outline-none text-base text-gray-200 placeholder:text-gray-600 w-full"
-                autoComplete="username"
-              />
+          <form onSubmit={submit} className="mt-6 space-y-4">
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Email</p>
+              <div className="border-b border-white/10 pb-2">
+                <input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="you@example.com"
+                  className="bg-transparent outline-none text-base text-gray-200 placeholder:text-gray-600 w-full"
+                  autoComplete="email"
+                  inputMode="email"
+                />
+              </div>
             </div>
 
-            <div className="rounded-2xl bg-[#0F0F10] border border-white/10 px-4 py-3 flex items-center gap-3">
-              <Lock size={18} className="text-gray-500" />
-              <input
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="bg-transparent outline-none text-base text-gray-200 placeholder:text-gray-600 w-full"
-                type={show ? 'text' : 'password'}
-                autoComplete="current-password"
-              />
-              <button
-                type="button"
-                onClick={() => setShow(v => !v)}
-                className="text-gray-500 hover:text-gray-200 transition-colors"
-                aria-label={show ? 'Hide password' : 'Show password'}
-              >
-                {show ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-gray-500">Password</p>
+              <div className="border-b border-white/10 pb-2 flex items-center gap-3">
+                <input
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="bg-transparent outline-none text-base text-gray-200 placeholder:text-gray-600 w-full"
+                  type={show ? 'text' : 'password'}
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShow(v => !v)}
+                  className="text-gray-500 hover:text-gray-200 transition-colors"
+                  aria-label={show ? 'Hide password' : 'Show password'}
+                >
+                  {show ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -172,13 +137,43 @@ export default function Login() {
 
             <button
               type="submit"
-              disabled={!canSubmit}
+              disabled={!canSubmit || loading}
               className="w-full rounded-2xl bg-amber-500 text-black py-3 text-base font-semibold hover:bg-amber-400 transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
-              Continue
+              {loading ? 'Signing in…' : 'Continue'}
               <ArrowRight size={18} />
             </button>
           </form>
+
+          <div className="mt-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => { setForgotOpen(v => !v); setResetError(''); setResetSuccess(''); }}
+              className="text-sm text-gray-400 hover:text-gray-200 transition-colors"
+            >
+              Forgot password?
+            </button>
+            <Link to="/signup" className="text-sm text-amber-300 hover:text-amber-200 transition-colors font-semibold">
+              Create account
+            </Link>
+          </div>
+
+          <div className="mt-6 flex flex-col items-center justify-center">
+            <p className="text-xs text-gray-500 mb-3 font-medium">Or continue with</p>
+            <button
+              type="button"
+              onClick={signInGoogle}
+              className="h-11 w-11 rounded-full bg-white flex items-center justify-center hover:scale-105 transition-transform shadow-lg"
+              aria-label="Continue with Google"
+            >
+              <svg className="w-5 h-5" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+              </svg>
+            </button>
+          </div>
 
           {resetSuccess && (
             <div className="mt-3 rounded-2xl bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300 flex items-start gap-2">
@@ -203,56 +198,20 @@ export default function Login() {
                 </button>
               </div>
 
-              <div className="mt-3 space-y-3">
-                <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                  <User size={18} className="text-gray-500" />
-                  <input
-                    value={resetId}
-                    onChange={(e) => setResetId(e.target.value)}
-                    placeholder="Username or email"
-                    className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                    autoComplete="username"
-                  />
-                </div>
-
-                <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                  <Lock size={18} className="text-gray-500" />
-                  <input
-                    value={resetPassword}
-                    onChange={(e) => setResetPassword(e.target.value)}
-                    placeholder="New password"
-                    className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                    type="password"
-                    autoComplete="new-password"
-                  />
-                </div>
-
-                <div className="rounded-2xl bg-[#0F0F10]/70 border border-white/10 px-4 py-3 flex items-center gap-3">
-                  <Lock size={18} className="text-gray-500" />
-                  <input
-                    value={resetConfirm}
-                    onChange={(e) => setResetConfirm(e.target.value)}
-                    placeholder="Confirm new password"
-                    className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
-                    type="password"
-                    autoComplete="new-password"
-                  />
-                </div>
-
-                {resetPassword && (
-                  <div className="rounded-2xl bg-[#0F0F10]/50 border border-white/10 px-4 py-3 text-[11px] text-gray-300">
-                    <div className="flex items-center gap-2 text-gray-400">
-                      <BadgeInfo size={14} className="text-gray-500" />
-                      <span>Password requirements</span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <span className={`px-2 py-1 rounded-full border ${resetPassword.length >= 8 ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>8+ chars</span>
-                      <span className={`px-2 py-1 rounded-full border ${/[A-Z]/.test(resetPassword) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>A-Z</span>
-                      <span className={`px-2 py-1 rounded-full border ${/[0-9]/.test(resetPassword) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>0-9</span>
-                      <span className={`px-2 py-1 rounded-full border ${/[^A-Za-z0-9]/.test(resetPassword) ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-gray-400 bg-white/5'}`}>special</span>
-                    </div>
+              <div className="mt-4 space-y-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-gray-500">Email</p>
+                  <div className="border-b border-white/10 pb-2">
+                    <input
+                      value={resetId}
+                      onChange={(e) => setResetId(e.target.value)}
+                      placeholder="you@example.com"
+                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                      autoComplete="email"
+                      inputMode="email"
+                    />
                   </div>
-                )}
+                </div>
 
                 {resetError && (
                   <div className="rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-red-300">
@@ -262,9 +221,10 @@ export default function Login() {
 
                 <button
                   type="submit"
-                  className="w-full rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-all duration-200 inline-flex items-center justify-center gap-2 hover:scale-[1.01]"
+                  disabled={!canSendReset}
+                  className="w-full rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-all duration-200 inline-flex items-center justify-center gap-2 hover:scale-[1.01] disabled:opacity-50"
                 >
-                  Update password
+                  Send reset link
                   <ArrowRight size={16} />
                 </button>
               </div>
@@ -273,16 +233,7 @@ export default function Login() {
 
           <div className="mt-5 flex items-center justify-between gap-3 text-sm">
             <Link to="/" className="text-gray-400 hover:text-gray-200 transition-colors">Back to home</Link>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => { setForgotOpen(v => !v); setResetError(''); setResetSuccess(''); }}
-                className="text-gray-400 hover:text-gray-200 transition-colors"
-              >
-                Forgot password?
-              </button>
-              <Link to="/signup" className="text-amber-300 hover:text-amber-200 transition-colors font-semibold">Create account</Link>
-            </div>
+            <span className="text-gray-500">Vector</span>
           </div>
         </div>
       </div>

@@ -1,7 +1,8 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import { Routes, Route, useLocation, Link, Navigate, useNavigate } from 'react-router-dom';
 import { Home, Compass, FileText, Library as LibraryIcon, Upload, MessageCircle, Layers, Target, Sparkles, ChevronLeft, ChevronRight, PanelRight, Search, Sun, Moon, Settings, LogOut, BarChart3, PenLine, X } from 'lucide-react';
 import BottomNav from './components/BottomNav';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
 import Feed from './pages/Feed';
 import Explore from './pages/Explore';
 import Quiz from './pages/Quiz';
@@ -762,84 +763,230 @@ class ErrorBoundary extends Component {
   }
 }
 
-function isAuthed() {
-  try {
-    return !!localStorage.getItem('vector.session');
-  } catch {
-    return false;
-  }
-}
-
-function ensureDefaultUser() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    if (raw) return;
-    localStorage.setItem('vector.users', JSON.stringify([{
-      username: 'admin',
-      password: 'admin123',
-      name: 'Admin',
-      age: '',
-      email: 'admin@vector.local',
-      phone: '',
-      gender: '',
-      college: '',
-      avatarDataUrl: '',
-      bio: '',
-      role: 'admin',
-    }]));
-  } catch {}
-}
-
-function getUsers() {
-  try {
-    const raw = localStorage.getItem('vector.users');
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function setUsers(users) {
-  try {
-    localStorage.setItem('vector.users', JSON.stringify(users));
-  } catch {}
-}
-
-function getSessionId() {
-  try {
-    const v = localStorage.getItem('vector.session');
-    return v ? String(v) : '';
-  } catch {
-    return '';
-  }
-}
-
-function RequireAuth({ children }) {
+function RequireAuth({ children, session, ready }) {
   const location = useLocation();
-  if (!isAuthed()) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!ready) return null;
+  if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return children;
 }
 
 function Logout() {
   const navigate = useNavigate();
   useEffect(() => {
-    try {
-      localStorage.removeItem('vector.session');
-    } catch {}
-    navigate('/', { replace: true });
+    const run = async () => {
+      try {
+        await supabase?.auth.signOut();
+      } catch {}
+      navigate('/', { replace: true });
+    };
+    run();
   }, [navigate]);
   return null;
 }
 
+function InlineSelectMenu({ value, onChange, placeholder, options }) {
+  const wrapRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const selected = options.find(o => String(o.value) === String(value));
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      const el = wrapRef.current;
+      if (!el) return;
+      if (el.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative w-full min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        className="w-full min-w-0 bg-transparent outline-none text-sm flex items-center justify-between gap-2"
+      >
+        <span className={`truncate ${selected && selected.value ? 'text-gray-200' : 'text-gray-600'}`}>
+          {selected && selected.value ? selected.label : (placeholder || 'Select')}
+        </span>
+        <ChevronDownIcon open={open} />
+      </button>
+
+      <div className={`absolute left-0 right-0 mt-2 rounded-2xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-xl overflow-hidden ${open ? 'block' : 'hidden'}`}>
+        <div className="max-h-56 overflow-y-auto py-1">
+          {options.map((o, idx) => (
+            <button
+              key={`${o.value}-${idx}`}
+              type="button"
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className={`w-full text-left px-3 py-2 text-xs font-semibold hover:bg-[rgb(var(--overlay)/0.06)] ${
+                String(o.value) === String(value) ? 'bg-[rgb(var(--overlay)/0.06)] text-amber-200' : 'text-gray-200'
+              }`}
+              title={o.label}
+            >
+              <span className="block whitespace-normal break-words">{o.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChevronDownIcon({ open }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className={`text-gray-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true">
+      <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Verified() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [status, setStatus] = useState('checking');
+  const [detail, setDetail] = useState('');
+  const [hasSession, setHasSession] = useState(false);
+  const [pendingApplied, setPendingApplied] = useState(false);
+
+  useEffect(() => {
+    const run = async () => {
+      if (!isSupabaseConfigured() || !supabase) {
+        setStatus('error');
+        setDetail('Supabase is not configured.');
+        return;
+      }
+
+      const params = new URLSearchParams(location.search);
+      const code = params.get('code');
+      const err = params.get('error_description') || params.get('error');
+
+      if (err) {
+        setStatus('error');
+        setDetail(String(err));
+        return;
+      }
+
+      try {
+        if (code) {
+          const { error: exErr } = await supabase.auth.exchangeCodeForSession(code);
+          if (exErr) throw exErr;
+        }
+        const { data } = await supabase.auth.getSession();
+        setHasSession(!!data?.session);
+        setStatus('success');
+        setDetail('Your email is verified.');
+      } catch (e) {
+        setStatus('error');
+        setDetail('Could not verify this link. Try signing in again.');
+      }
+    };
+    run();
+  }, [location.search]);
+
+  useEffect(() => {
+    if (status !== 'success') return;
+    if (!hasSession) return;
+    if (pendingApplied) return;
+    const run = async () => {
+      try {
+        const raw = localStorage.getItem('vector.pendingProfile');
+        if (!raw) return setPendingApplied(true);
+        const parsed = JSON.parse(raw);
+        const { data: userData } = await supabase.auth.getUser();
+        const userId = userData?.user?.id;
+        if (!userId) return setPendingApplied(true);
+        const patch = {
+          user_id: userId,
+          username: parsed?.username ? String(parsed.username).trim().toLowerCase() : undefined,
+          name: parsed?.name ? String(parsed.name).trim() : undefined,
+          phone: parsed?.phone ? String(parsed.phone).replace(/\D/g, '') : undefined,
+          gender: parsed?.gender ? String(parsed.gender) : undefined,
+          college: parsed?.college ? String(parsed.college) : undefined,
+          age: parsed?.age == null ? undefined : Number(parsed.age),
+          bio: parsed?.bio ? String(parsed.bio) : undefined,
+          avatar_path: parsed?.avatar_path ? String(parsed.avatar_path) : undefined,
+        };
+        Object.keys(patch).forEach((k) => {
+          if (patch[k] === undefined || patch[k] === '') delete patch[k];
+        });
+        if (Object.keys(patch).length > 1) {
+          await supabase.from('profiles').upsert(patch, { onConflict: 'user_id' });
+        }
+        localStorage.removeItem('vector.pendingProfile');
+      } catch {}
+      setPendingApplied(true);
+    };
+    run();
+  }, [hasSession, pendingApplied, status]);
+
+  return (
+    <div className="min-h-screen bg-[#0B0B0C] px-4 py-10 flex items-center justify-center relative overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 dust-layer opacity-[0.45]" />
+      <div className="pointer-events-none absolute -top-40 -left-32 w-[520px] h-[520px] bg-[radial-gradient(circle_at_center,_rgba(59,130,246,0.22),_transparent_65%)] opacity-40" />
+      <div className="pointer-events-none absolute -bottom-48 right-[-120px] w-[560px] h-[560px] bg-[radial-gradient(circle_at_center,_rgba(14,165,233,0.16),_transparent_65%)] opacity-60" />
+      <div className="w-full max-w-md">
+        <div className="rounded-3xl bg-[#161618]/75 border border-white/10 p-6 shadow-[0_26px_80px_rgba(0,0,0,0.55)] backdrop-blur-2xl relative z-10">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-gray-500">Vector</p>
+              <h1 className="mt-2 font-extrabold tracking-tight leading-[1.05]">Account verification</h1>
+              <p className="mt-3 text-base text-gray-400 leading-relaxed">
+                {status === 'checking' ? 'Verifying your account…' : (detail || '')}
+              </p>
+            </div>
+            <div className={`h-12 w-12 rounded-2xl flex items-center justify-center border ${status === 'success' ? 'bg-emerald-500/10 border-emerald-500/20' : status === 'error' ? 'bg-red-500/10 border-red-500/20' : 'bg-[#0F0F10] border-white/10'}`}>
+              <VectorMark className="h-6 w-6 text-white/85" />
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-3">
+            <button
+              type="button"
+              onClick={() => navigate(hasSession ? '/app' : '/login', { replace: true })}
+              className="w-full rounded-2xl bg-amber-500 text-black py-3 text-base font-semibold hover:bg-amber-400 transition-colors"
+            >
+              Continue
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/', { replace: true })}
+              className="w-full rounded-2xl border border-white/10 bg-[rgb(var(--overlay)/0.06)] hover:bg-[rgb(var(--overlay)/0.10)] px-4 py-3 text-sm font-semibold text-gray-200"
+            >
+              Back to home
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const location = useLocation();
-  const publicPaths = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup';
-  useTimeTracker(!publicPaths && isAuthed());
+  const publicPaths = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup' || location.pathname === '/verified';
+  const [session, setSession] = useState(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  useTimeTracker(!publicPaths && !!session);
   const [sidebarWidth, setSidebarWidth] = useState(220);
   const [rightRailOpen, setRightRailOpen] = useState(false);
   const [theme, setTheme] = useState('dark');
   const [currentUser, setCurrentUser] = useState(null);
+  const [profileGateOpen, setProfileGateOpen] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileGateError, setProfileGateError] = useState('');
+  const [profileDraft, setProfileDraft] = useState({
+    name: '',
+    username: '',
+    phone: '',
+    age: '',
+    gender: '',
+    college: '',
+    collegeOther: '',
+    bio: '',
+  });
   const [toasts, setToasts] = useState([]);
   const toastSeq = useRef(1);
   const toastPushRef = useRef(null);
@@ -923,29 +1070,90 @@ export default function App() {
   }, [location.pathname]);
 
   useEffect(() => {
-    ensureDefaultUser();
+    if (!isSupabaseConfigured()) {
+      setSessionReady(true);
+      return;
+    }
+    let unsub = null;
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data?.session || null);
+      setSessionReady(true);
+    }).catch(() => {
+      setSession(null);
+      setSessionReady(true);
+    });
+    const sub = supabase.auth.onAuthStateChange((_event, s) => {
+      setSession(s || null);
+      setSessionReady(true);
+    });
+    unsub = () => sub?.data?.subscription?.unsubscribe?.();
+    return () => unsub?.();
   }, []);
 
-  const refreshCurrentUser = () => {
-    const sessionId = getSessionId();
-    if (!sessionId) return setCurrentUser(null);
-    const idLower = sessionId.toLowerCase();
-    const users = getUsers();
-    const found = users.find(u => u && (String(u.username || '').toLowerCase() === idLower || String(u.email || '').toLowerCase() === idLower));
-    setCurrentUser(found || { username: sessionId });
+  const refreshCurrentUser = async (s) => {
+    const sess = s || session;
+    if (!sess?.user?.id || !supabase) return setCurrentUser(null);
+    const meta = sess.user.user_metadata && typeof sess.user.user_metadata === 'object' ? sess.user.user_metadata : {};
+    const metaName = String(meta.full_name || meta.name || '').trim();
+    const metaUsername = String(meta.username || '').trim().toLowerCase();
+    const metaPhone = String(meta.phone || '').trim();
+    const metaGender = String(meta.gender || '').trim();
+    const metaCollege = String(meta.college || '').trim();
+    const metaBio = String(meta.bio || '').trim();
+    const metaAvatar = String(meta.avatar_path || '').trim();
+    const metaAge = meta.age == null ? null : Number(meta.age);
+
+    let { data } = await supabase
+      .from('profiles')
+      .select('user_id, username, name, age, gender, college, phone, avatar_path, bio, role')
+      .eq('user_id', sess.user.id)
+      .maybeSingle();
+
+    const fillPatch = { user_id: sess.user.id };
+    if (!data?.name && metaName) fillPatch.name = metaName;
+    if (!data?.username && metaUsername) fillPatch.username = metaUsername;
+    if (!data?.phone && metaPhone) fillPatch.phone = String(metaPhone).replace(/\D/g, '');
+    if (!data?.gender && metaGender) fillPatch.gender = metaGender;
+    if (!data?.college && metaCollege) fillPatch.college = metaCollege;
+    if (!data?.bio && metaBio) fillPatch.bio = metaBio;
+    if (!data?.avatar_path && metaAvatar) fillPatch.avatar_path = metaAvatar;
+    if (data?.age == null && metaAge != null && Number.isFinite(metaAge)) fillPatch.age = metaAge;
+
+    if (!data || Object.keys(fillPatch).length > 1) {
+      try {
+        await supabase.from('profiles').upsert(fillPatch, { onConflict: 'user_id' });
+      } catch {}
+      const { data: next } = await supabase
+        .from('profiles')
+        .select('user_id, username, name, age, gender, college, phone, avatar_path, bio, role')
+        .eq('user_id', sess.user.id)
+        .maybeSingle();
+      data = next || data || null;
+    }
+
+    setCurrentUser({
+      ...(data || { user_id: sess.user.id }),
+      email: sess.user.email || '',
+      username: String(data?.username || metaUsername || ''),
+      name: (data?.name ? String(data.name) : '') || metaName || '',
+      age: data?.age ?? (Number.isFinite(metaAge) ? metaAge : null),
+      gender: String(data?.gender || metaGender || ''),
+      college: String(data?.college || metaCollege || ''),
+      phone: String(data?.phone || metaPhone || ''),
+      bio: String(data?.bio || metaBio || ''),
+      avatarDataUrl: String(data?.avatar_path || metaAvatar || ''),
+    });
   };
 
-  const updateCurrentUser = (patch) => {
-    const sessionId = getSessionId();
-    if (!sessionId) return;
-    const idLower = sessionId.toLowerCase();
-    const users = getUsers();
-    const idx = users.findIndex(u => u && (String(u.username || '').toLowerCase() === idLower || String(u.email || '').toLowerCase() === idLower));
-    if (idx < 0) return;
-    const next = [...users];
-    next[idx] = { ...next[idx], ...patch };
-    setUsers(next);
-    refreshCurrentUser();
+  const updateCurrentUser = async (patch) => {
+    if (!session?.user?.id || !supabase) return;
+    const dbPatch = { ...patch };
+    if ('avatarDataUrl' in dbPatch) {
+      dbPatch.avatar_path = dbPatch.avatarDataUrl;
+      delete dbPatch.avatarDataUrl;
+    }
+    await supabase.from('profiles').upsert({ user_id: session.user.id, ...dbPatch }, { onConflict: 'user_id' });
+    await refreshCurrentUser();
   };
 
   useEffect(() => {
@@ -957,7 +1165,89 @@ export default function App() {
 
   useEffect(() => {
     refreshCurrentUser();
-  }, [location.pathname]);
+  }, [location.pathname, session?.user?.id]);
+
+  const profileNeedsCompletion = useMemo(() => {
+    if (!sessionReady || !session?.user?.id) return false;
+    const u = currentUser || {};
+    const username = String(u.username || '').trim();
+    const name = String(u.name || '').trim();
+    const phone = String(u.phone || '').trim();
+    const gender = String(u.gender || '').trim();
+    const college = String(u.college || '').trim();
+    return !username || !name || !phone || !gender || !college;
+  }, [currentUser, session?.user?.id, sessionReady]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    if (!session?.user?.id) {
+      setProfileGateOpen(false);
+      setProfileGateError('');
+      return;
+    }
+    if (!profileNeedsCompletion) {
+      setProfileGateOpen(false);
+      setProfileGateError('');
+      return;
+    }
+    setProfileGateOpen(true);
+  }, [profileNeedsCompletion, session?.user?.id, sessionReady]);
+
+  useEffect(() => {
+    if (!profileGateOpen) return;
+    const u = currentUser || {};
+    setProfileDraft({
+      name: String(u.name || '').trim(),
+      username: String(u.username || '').trim(),
+      phone: String(u.phone || '').trim(),
+      age: u.age == null ? '' : String(u.age),
+      gender: String(u.gender || ''),
+      college: String(u.college || ''),
+      collegeOther: '',
+      bio: String(u.bio || ''),
+    });
+    setProfileGateError('');
+  }, [profileGateOpen, currentUser]);
+
+  const saveProfileGate = async () => {
+    setProfileGateError('');
+    const name = String(profileDraft.name || '').trim();
+    const username = String(profileDraft.username || '').trim().toLowerCase();
+    const phoneDigits = String(profileDraft.phone || '').replace(/\D/g, '');
+    const gender = String(profileDraft.gender || '').trim();
+    const ageRaw = String(profileDraft.age || '').trim();
+    const ageNum = ageRaw ? Number(ageRaw) : null;
+    const collegeChoice = String(profileDraft.college || '').trim();
+    const college = collegeChoice === 'Other' ? String(profileDraft.collegeOther || '').trim() : collegeChoice;
+    const bio = String(profileDraft.bio || '').trim();
+
+    if (name.length < 3) return setProfileGateError('Name must be at least 3 characters.');
+    if (!/^[a-z0-9_.]{3,20}$/.test(username)) return setProfileGateError('Username must be 3–20 characters (letters, numbers, _ or .).');
+    if (phoneDigits.length < 8) return setProfileGateError('Phone number looks too short.');
+    if (!gender) return setProfileGateError('Select your gender.');
+    if (!college) return setProfileGateError('Select your college.');
+    if (ageRaw) {
+      if (!Number.isFinite(ageNum) || ageNum < 10 || ageNum > 100) return setProfileGateError('Enter a valid age (10–100) or leave it blank.');
+    }
+
+    setProfileSaving(true);
+    try {
+      await updateCurrentUser({
+        name,
+        username,
+        phone: phoneDigits,
+        gender,
+        college,
+        age: ageRaw ? ageNum : null,
+        bio,
+      });
+      setProfileGateOpen(false);
+      window.vectorToast?.({ variant: 'success', title: 'Profile saved', message: 'Your account details are updated.' });
+    } catch (e) {
+      setProfileGateError('Could not save profile. Please try again.');
+    }
+    setProfileSaving(false);
+  };
 
   useEffect(() => {
     try {
@@ -993,6 +1283,7 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
+          <Route path="/verified" element={<Verified />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <ToastViewport toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />
@@ -1011,8 +1302,134 @@ export default function App() {
   }
 
   return (
-    <RequireAuth>
-      <div className="min-h-screen bg-cockpit-dark relative max-w-lg mx-auto lg:max-w-none lg:mx-0 lg:flex lg:h-screen lg:overflow-hidden">
+    <RequireAuth session={session} ready={sessionReady}>
+      <>
+        {profileGateOpen && (
+          <div className="fixed inset-0 z-[99997]">
+            <div className="absolute inset-0 bg-black/70" />
+            <div className="absolute inset-0 flex items-center justify-center p-4">
+              <div className="w-full max-w-md rounded-3xl border border-cockpit-border bg-cockpit-card/95 backdrop-blur-2xl shadow-none overflow-hidden">
+                <div className="px-5 py-4 border-b border-cockpit-border">
+                  <p className="text-sm font-extrabold text-[rgb(var(--text-primary))]">Complete your profile</p>
+                  <p className="text-xs text-[rgb(var(--text-muted))] mt-1">Add these details to continue.</p>
+                </div>
+                <div className="px-5 py-4 space-y-3">
+                  <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                    <input
+                      value={profileDraft.name}
+                      onChange={(e) => setProfileDraft(p => ({ ...p, name: e.target.value }))}
+                      placeholder="Full name"
+                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                      autoComplete="name"
+                    />
+                  </div>
+
+                  <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                    <input
+                      value={profileDraft.username}
+                      onChange={(e) => setProfileDraft(p => ({ ...p, username: e.target.value }))}
+                      placeholder="Username"
+                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                      autoComplete="username"
+                    />
+                  </div>
+
+                  <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                    <input
+                      value={profileDraft.phone}
+                      onChange={(e) => setProfileDraft(p => ({ ...p, phone: e.target.value }))}
+                      placeholder="Phone"
+                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                      autoComplete="tel"
+                      inputMode="tel"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                      <InlineSelectMenu
+                        value={profileDraft.gender}
+                        onChange={(v) => setProfileDraft(p => ({ ...p, gender: v }))}
+                        placeholder="Gender"
+                        options={[
+                          { value: '', label: 'Gender' },
+                          { value: 'Male', label: 'Male' },
+                          { value: 'Female', label: 'Female' },
+                          { value: 'Other', label: 'Other' },
+                        ]}
+                      />
+                    </div>
+                    <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                      <input
+                        value={profileDraft.age}
+                        onChange={(e) => setProfileDraft(p => ({ ...p, age: e.target.value }))}
+                        placeholder="Age (optional)"
+                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                        inputMode="numeric"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                    <InlineSelectMenu
+                      value={profileDraft.college}
+                      onChange={(v) => setProfileDraft(p => ({ ...p, college: v }))}
+                      placeholder="College"
+                      options={[
+                        { value: '', label: 'College' },
+                        { value: 'IIT Bombay', label: 'IIT Bombay' },
+                        { value: 'IIT Delhi', label: 'IIT Delhi' },
+                        { value: 'NIT Trichy', label: 'NIT Trichy' },
+                        { value: 'BITS Pilani', label: 'BITS Pilani' },
+                        { value: 'Other', label: 'Other' },
+                      ]}
+                    />
+                  </div>
+
+                  {profileDraft.college === 'Other' && (
+                    <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                      <input
+                        value={profileDraft.collegeOther}
+                        onChange={(e) => setProfileDraft(p => ({ ...p, collegeOther: e.target.value }))}
+                        placeholder="College name"
+                        className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full"
+                      />
+                    </div>
+                  )}
+
+                  <div className="rounded-2xl bg-[rgb(var(--overlay)/0.04)] border border-cockpit-border px-4 py-3">
+                    <textarea
+                      value={profileDraft.bio}
+                      onChange={(e) => setProfileDraft(p => ({ ...p, bio: e.target.value }))}
+                      placeholder="Short bio (optional)"
+                      className="bg-transparent outline-none text-sm text-gray-200 placeholder:text-gray-600 w-full resize-none"
+                      rows={3}
+                    />
+                  </div>
+
+                  {profileGateError && (
+                    <div className="rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                      {profileGateError}
+                    </div>
+                  )}
+                </div>
+
+                <div className="px-5 py-4 border-t border-cockpit-border">
+                  <button
+                    type="button"
+                    onClick={saveProfileGate}
+                    disabled={profileSaving}
+                    className="w-full rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-all duration-200 disabled:opacity-50"
+                  >
+                    {profileSaving ? 'Saving…' : 'Save & Continue'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="min-h-screen bg-cockpit-dark relative max-w-lg mx-auto lg:max-w-none lg:mx-0 lg:flex lg:h-screen lg:overflow-hidden">
         <DesktopSidebar width={sidebarWidth} setWidth={setSidebarWidth} theme={theme} setTheme={setTheme} />
         <div className="flex-1 min-w-0 lg:flex lg:h-screen">
           <main className={`flex-1 min-w-0 ${mainOverflow}`}>
@@ -1055,17 +1472,18 @@ export default function App() {
         </div>
         <BottomNav />
       </div>
-      <ToastViewport toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />
-      <ConfirmDialog
-        open={confirmState.open}
-        title={confirmState.title}
-        message={confirmState.message}
-        confirmText={confirmState.confirmText}
-        cancelText={confirmState.cancelText}
-        variant={confirmState.variant}
-        onCancel={() => closeConfirm(false)}
-        onConfirm={() => closeConfirm(true)}
-      />
+        <ToastViewport toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />
+        <ConfirmDialog
+          open={confirmState.open}
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmText={confirmState.confirmText}
+          cancelText={confirmState.cancelText}
+          variant={confirmState.variant}
+          onCancel={() => closeConfirm(false)}
+          onConfirm={() => closeConfirm(true)}
+        />
+      </>
     </RequireAuth>
   );
 }
