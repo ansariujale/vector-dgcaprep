@@ -271,6 +271,8 @@ db.exec(`
 // Add columns to existing tables (idempotent - wrap in try/catch)
 try { db.prepare('ALTER TABLE content ADD COLUMN pdf_id INTEGER').run(); } catch {}
 try { db.prepare('ALTER TABLE pdfs ADD COLUMN source_url TEXT').run(); } catch {}
+try { db.prepare('ALTER TABLE pdfs ADD COLUMN user_id TEXT').run(); } catch {}
+try { db.prepare('ALTER TABLE pdfs ADD COLUMN rag_document_id TEXT').run(); } catch {}
 try { db.prepare('ALTER TABLE flashcards ADD COLUMN deleted_at TEXT').run(); } catch {}
 try { db.prepare('ALTER TABLE content ADD COLUMN deleted_at TEXT').run(); } catch {}
 

@@ -111,6 +111,15 @@ export default function Feed() {
   const pillScrollRafRef = useRef(0);
   const pillProgrammaticRef = useRef(false);
 
+  const openPdf = async (pdfId) => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      window.open(`${API}/pdfs/${pdfId}/download?token=${encodeURIComponent(token)}`, '_blank', 'noopener,noreferrer');
+    } catch {}
+  };
+
   useEffect(() => {
     try {
       setShowDeckHint(localStorage.getItem(DECK_HINT_KEY) !== '1');
@@ -663,7 +672,7 @@ export default function Feed() {
           {isPdf ? (
             <button
               type="button"
-              onClick={() => window.open(`${API}/pdfs/${card.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+              onClick={() => openPdf(card.pdfId)}
               className="px-3.5 py-2 rounded-xl bg-red-500/15 text-red-200 text-xs font-semibold hover:bg-red-500/22 border border-red-500/25"
             >
               Open PDF
@@ -839,7 +848,7 @@ export default function Feed() {
                 className="mb-0"
                 onOpen={(c) => setActiveCard(c)}
                 onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
-                onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+                onOpenPdf={(c) => openPdf(c.pdfId)}
               />
             ))}
           </div>
@@ -880,7 +889,7 @@ export default function Feed() {
                         className="mb-0"
                         onOpen={() => {}}
                         onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
-                        onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+                        onOpenPdf={(c) => openPdf(c.pdfId)}
                       />
                     </div>
                   );
@@ -933,7 +942,7 @@ export default function Feed() {
         onSave={toggleSave}
         onDelete={deleteCard}
         onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
-        onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+        onOpenPdf={(c) => openPdf(c.pdfId)}
       />
 
       {mobileDeck.length > 0 && mobileMode === 'switcher' && (

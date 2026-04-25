@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Upload, FileText, Download, Trash2, Search, Loader2, FolderOpen, Bookmark, Layers, BookOpen, Tag, CheckCircle2 } from 'lucide-react';
 import { ChevronDown } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 
 const API = '/api';
 
@@ -21,14 +22,33 @@ export default function Library() {
   const moduleWrapRef = useRef(null);
   const [moduleOpen, setModuleOpen] = useState(false);
 
+  const authHeaders = async () => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const openPdf = async (pdfId) => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      window.open(`${API}/pdfs/${pdfId}/download?token=${encodeURIComponent(token)}`, '_blank', 'noopener,noreferrer');
+    } catch {}
+  };
+
   const fetchAll = () => {
     setLoading(true);
-    Promise.all([
-      fetch(`${API}/pdfs`).then(r => r.json()).catch(() => []),
+    authHeaders().then((headers) => Promise.all([
+      fetch(`${API}/pdfs`, { headers }).then(r => r.json()).catch(() => []),
       fetch(`${API}/user/saved`).then(r => r.json()).catch(() => []),
       fetch(`${API}/pdf-merge/groups`).then(r => r.json()).catch(() => ({ mergeableGroups: [], mergedPdfs: [] })),
       fetch(`${API}/pdf-merge/modules`).then(r => r.json()).catch(() => []),
-    ]).then(([p, sv, mg, mods]) => {
+    ])).then(([p, sv, mg, mods]) => {
       setPdfs(Array.isArray(p) ? p : []);
       setSavedCards(Array.isArray(sv) ? sv : []);
       setMergeGroups(Array.isArray(mg?.mergeableGroups) ? mg.mergeableGroups : []);
@@ -69,9 +89,10 @@ export default function Library() {
     const modInfo = modules.find(m => m.id === uploadModule);
     formData.append('subject', modInfo ? modInfo.short : 'General');
     try {
+      const headers = await authHeaders();
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 120000); // 2 min timeout
-      const res = await fetch(`${API}/pdfs/upload`, { method: 'POST', body: formData, signal: controller.signal });
+      const res = await fetch(`${API}/pdfs/upload`, { method: 'POST', headers, body: formData, signal: controller.signal });
       clearTimeout(timeoutId);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -152,7 +173,8 @@ export default function Library() {
       variant: 'danger',
     });
     if (!ok) return;
-    await fetch(`${API}/pdfs/${id}`, { method: 'DELETE' });
+    const headers = await authHeaders();
+    await fetch(`${API}/pdfs/${id}`, { method: 'DELETE', headers });
     fetchAll();
     window.vectorToast?.({ variant: 'success', title: 'Deleted', message: 'PDF deleted.' });
   };
@@ -278,10 +300,13 @@ export default function Library() {
                       {pdf.sourceCount} PDFs &middot; {pdf.totalPages} pages &middot; {fmtSize(pdf.size)}
                     </p>
                   </div>
-                  <a href={`${API}/pdfs/${pdf.id}/download`}
-                    className="px-3 py-1.5 bg-aviation-600 rounded-lg text-xs font-semibold hover:bg-aviation-500 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openPdf(pdf.id)}
+                    className="px-3 py-1.5 bg-aviation-600 rounded-lg text-xs font-semibold hover:bg-aviation-500 flex items-center gap-1"
+                  >
                     <Download size={12} /> Open
-                  </a>
+                  </button>
                 </div>
 
                 {/* Source files */}
@@ -373,7 +398,7 @@ export default function Library() {
                     {pdf.moduleId ? modules.find(m => m.id === pdf.moduleId)?.short || pdf.moduleId : 'No module'} &middot; {fmtSize(pdf.size)}
                   </p>
                 </div>
-                <a href={`${API}/pdfs/${pdf.id}/download`} className="p-2 text-gray-400 hover:text-white"><Download size={14} /></a>
+                <button type="button" onClick={() => openPdf(pdf.id)} className="p-2 text-gray-400 hover:text-white"><Download size={14} /></button>
                 <button onClick={() => deletePdf(pdf.id)} className="p-2 text-gray-400 hover:text-red-400"><Trash2 size={14} /></button>
               </div>
 

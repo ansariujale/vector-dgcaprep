@@ -67,7 +67,7 @@ export default function Login() {
     if (!isSupabaseConfigured()) return;
     await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin + '/app' },
+      options: { redirectTo: window.location.origin + '/app?onboard=1' },
     });
   };
 

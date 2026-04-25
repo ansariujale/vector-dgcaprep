@@ -5,6 +5,7 @@ import {
   CheckCircle2, AlertTriangle, BookOpen, RefreshCw, Sparkles,
   Clock, ChevronDown, Tag
 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 
 const API = '/api';
 
@@ -24,11 +25,34 @@ export default function MyPdfs() {
   const [ragOk, setRagOk] = useState(false);
   const [questionCount, setQuestionCount] = useState(5);
 
+  const authHeaders = async () => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const openPdf = async (pdfId) => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return setError('You are not logged in.');
+      const url = `${API}/pdfs/${pdfId}/download?token=${encodeURIComponent(token)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      setError('Could not open PDF.');
+    }
+  };
+
   const fetchAll = async () => {
     setLoading(true);
     try {
+      const headers = await authHeaders();
       const [pdfList, mods, health] = await Promise.all([
-        fetch(`${API}/pdfs`).then(r => r.json()).catch(() => []),
+        fetch(`${API}/pdfs`, { headers }).then(r => r.json()).catch(() => []),
         fetch(`${API}/pdf-merge/modules`).then(r => r.json()).catch(() => []),
         fetch(`${API}/rag/health`).then(r => r.json()).catch(() => ({ ollama: { ok: false } })),
       ]);
@@ -36,7 +60,7 @@ export default function MyPdfs() {
       // Get indexing status for each PDF
       const withStatus = await Promise.all(
         pdfList.map(async p => {
-          const s = await fetch(`${API}/rag/status/${p.id}`).then(r => r.json()).catch(() => ({ status: 'not_indexed' }));
+          const s = await fetch(`${API}/rag/status/${p.id}`, { headers }).then(r => r.json()).catch(() => ({ status: 'not_indexed' }));
           return { ...p, indexStatus: s };
         })
       );
@@ -67,8 +91,8 @@ export default function MyPdfs() {
   const handleUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    if (file.size > 50 * 1024 * 1024) {
-      setError('File too large (max 50MB)');
+    if (file.size > 300 * 1024 * 1024) {
+      setError('File too large (max 300MB)');
       e.target.value = '';
       return;
     }
@@ -82,10 +106,11 @@ export default function MyPdfs() {
     formData.append('subject', uploadModule ? (modules.find(m => m.id === uploadModule)?.short || 'General') : 'General');
 
     try {
+      const headers = await authHeaders();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 180000);
       const res = await fetch(`${API}/pdfs/upload`, {
-        method: 'POST', body: formData, signal: controller.signal,
+        method: 'POST', headers, body: formData, signal: controller.signal,
       });
       clearTimeout(timer);
       if (!res.ok) {
@@ -107,9 +132,10 @@ export default function MyPdfs() {
     setGeneratingFor(pdf.id);
     setError('');
     try {
+      const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
       const res = await fetch(`${API}/rag/mcqs-from-pdf`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ pdfId: pdf.id, count: questionCount }),
       });
       const data = await res.json();
@@ -143,8 +169,9 @@ export default function MyPdfs() {
     });
     if (!ok) return;
     try {
-      await fetch(`${API}/rag/index/${id}`, { method: 'DELETE' }).catch(() => {});
-      await fetch(`${API}/pdfs/${id}`, { method: 'DELETE' });
+      const headers = await authHeaders();
+      await fetch(`${API}/rag/index/${id}`, { method: 'DELETE', headers }).catch(() => {});
+      await fetch(`${API}/pdfs/${id}`, { method: 'DELETE', headers });
       fetchAll();
       window.vectorToast?.({ variant: 'success', title: 'Deleted', message: 'PDF deleted.' });
     } catch (e) {
@@ -155,7 +182,8 @@ export default function MyPdfs() {
   const reindex = async (id) => {
     setError('');
     try {
-      const res = await fetch(`${API}/rag/index/${id}`, { method: 'POST' });
+      const headers = await authHeaders();
+      const res = await fetch(`${API}/rag/index/${id}`, { method: 'POST', headers });
       const data = await res.json();
       if (data.error) { setError(data.error); return; }
       // Poll status
@@ -355,10 +383,12 @@ export default function MyPdfs() {
 
                   {/* Action buttons */}
                   <div className="flex gap-2 mt-4">
-                    <a href={`${API}/pdfs/${pdf.id}/download`} target="_blank" rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openPdf(pdf.id)}
                       className="flex-1 py-2.5 bg-cockpit-card border border-cockpit-border rounded-lg text-xs font-semibold text-gray-200 hover:bg-white/10 transition-colors flex items-center justify-center gap-1">
                       <Eye size={12} /> Read
-                    </a>
+                    </button>
 
                     {isIndexed && ragOk && (
                       <button onClick={() => generateMcqs(pdf)} disabled={busy}

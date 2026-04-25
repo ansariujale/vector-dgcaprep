@@ -1,6 +1,72 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db/database');
+const fs = require('fs');
+const path = require('path');
+const XLSX = require('xlsx');
+
+let collegesCache = { mtimeMs: 0, colleges: [] };
+
+function getCollegesXlsxPath() {
+  const candidates = [
+    path.join(__dirname, '..', 'data', 'all_colleges.xlsx')
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {}
+  }
+  return candidates[0];
+}
+
+function loadCollegesFromXlsx(filePath) {
+  const wb = XLSX.readFile(filePath, { cellDates: false });
+  const first = wb.SheetNames?.[0];
+  if (!first) return [];
+  const sheet = wb.Sheets[first];
+  if (!sheet) return [];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false, raw: true });
+  const norm = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+
+  let headerRowIndex = -1;
+  let nameColIndex = 0;
+
+  const pickNameIndexFromRow = (row) => {
+    const labels = row.map(norm).map(s => s.toLowerCase());
+    const preferred = ['name', 'college name', 'college'];
+    for (const key of preferred) {
+      const idx = labels.indexOf(key);
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+    const idx = pickNameIndexFromRow(row);
+    if (idx >= 0) {
+      headerRowIndex = i;
+      nameColIndex = idx;
+      break;
+    }
+  }
+
+  const out = new Set();
+  const start = headerRowIndex >= 0 ? headerRowIndex + 1 : 0;
+
+  for (let i = start; i < rows.length; i++) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+    const cell = row[nameColIndex];
+    const s = norm(cell);
+    if (!s) continue;
+    if (/^(name|college|college name)$/i.test(s)) continue;
+    out.add(s);
+  }
+
+  return Array.from(out).sort((a, b) => a.localeCompare(b));
+}
 
 function parseCardId(value) {
   if (value == null) return null;
@@ -130,6 +196,22 @@ router.get('/activity', (req, res) => {
   } catch (err) {
     console.error('GET /api/user/activity failed:', err?.message || err);
     res.status(500).json({ error: 'Failed to load activity' });
+  }
+});
+
+router.get('/colleges', (req, res) => {
+  const filePath = getCollegesXlsxPath();
+  try {
+    const stat = fs.statSync(filePath);
+    if (collegesCache.mtimeMs !== stat.mtimeMs) {
+      collegesCache = { mtimeMs: stat.mtimeMs, colleges: loadCollegesFromXlsx(filePath) };
+    }
+    res.json({ colleges: collegesCache.colleges });
+  } catch (err) {
+    res.status(500).json({
+      colleges: [],
+      error: `Failed to load colleges list. Put your Excel file at "${filePath}" or set COLLEGES_XLSX_PATH.`,
+    });
   }
 });
 

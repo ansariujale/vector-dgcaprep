@@ -5,11 +5,12 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#0B0B0C] relative overflow-hidden">
       <BubbleField />
+      <GlowBlob />
       <div className="pointer-events-none absolute inset-0 dust-layer opacity-[0.45]" />
       <div className="pointer-events-none absolute -top-40 -left-32 w-[520px] h-[520px] bg-[radial-gradient(circle_at_center,_rgba(59,130,246,0.24),_transparent_65%)] opacity-40" />
       <div className="pointer-events-none absolute -bottom-48 right-[-120px] w-[560px] h-[560px] bg-[radial-gradient(circle_at_center,_rgba(14,165,233,0.18),_transparent_65%)] opacity-60" />
       <div className="pointer-events-none absolute left-1/2 top-1/3 w-52 h-52 -translate-x-1/2 -rotate-6 border border-white/5 rounded-3xl" />
-      <Plane className="pointer-events-none absolute right-16 top-40 w-24 h-24 text-white/8 -rotate-6" />
+      <Plane className="pointer-events-none absolute right-16 top-40 w-24 h-24 text-white/8 -rotate-6 hidden sm:block" />
       <div className="pointer-events-none absolute -top-6 left-3 hidden lg:block opacity-[0.06]">
         <div className="flex items-center gap-3">
           <span className="h-16 w-16 rounded-3xl bg-[#0F0F10] flex items-center justify-center border border-white/10">
@@ -79,6 +80,128 @@ export default function Home() {
         </div>
       </div>
     </div>
+  );
+}
+
+function GlowBlob() {
+  const blobRef = useRef(null);
+  const targetRef = useRef({ x: 0, y: 0 });
+  const posRef = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    const blob = blobRef.current;
+    if (!blob) return;
+
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const w = window.innerWidth || 0;
+    const h = window.innerHeight || 0;
+    targetRef.current = { x: w * 0.55, y: h * 0.25 };
+    posRef.current = { x: targetRef.current.x, y: targetRef.current.y };
+
+    if (reduce) {
+      blob.style.transform = `translate3d(${Math.round(posRef.current.x)}px, ${Math.round(posRef.current.y)}px, 0) translate(-50%, -50%)`;
+      return;
+    }
+
+    let raf = 0;
+
+    const onMove = (e) => {
+      const x = typeof e?.clientX === 'number' ? e.clientX : w * 0.55;
+      const y = typeof e?.clientY === 'number' ? e.clientY : h * 0.25;
+      targetRef.current.x = x;
+      targetRef.current.y = y;
+    };
+
+    const tick = () => {
+      const pos = posRef.current;
+      const target = targetRef.current;
+      pos.x += (target.x - pos.x) * 0.06;
+      pos.y += (target.y - pos.y) * 0.06;
+      blob.style.transform = `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0) translate(-50%, -50%)`;
+      raf = window.requestAnimationFrame(tick);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    raf = window.requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  return (
+    <>
+      <div
+        ref={blobRef}
+        className="vector-glow-blob pointer-events-none absolute left-0 top-0"
+        style={{
+          width: 'clamp(280px, 58vw, 560px)',
+          height: 'clamp(280px, 58vw, 560px)',
+          mixBlendMode: 'screen',
+          willChange: 'transform, filter',
+        }}
+      >
+        <div
+          className="vector-glow-layer vector-glow-layer-outer absolute"
+          style={{
+            inset: '-24%',
+            opacity: 0.14,
+            filter: 'blur(140px)',
+            background:
+              'radial-gradient(circle at 35% 30%, rgba(59,130,246,0.26), rgba(168,85,247,0.16) 46%, rgba(34,211,238,0.10) 66%, rgba(0,0,0,0) 80%)',
+            animation: 'vectorHue 24s linear infinite, vectorBreath 14s ease-in-out infinite, vectorMorph 22s ease-in-out infinite',
+          }}
+        />
+        <div
+          className="vector-glow-layer absolute inset-0"
+          style={{
+            opacity: 0.32,
+            filter: 'blur(110px)',
+            background:
+              'radial-gradient(circle at 30% 28%, rgba(59,130,246,0.40), rgba(168,85,247,0.22) 42%, rgba(34,211,238,0.14) 64%, rgba(0,0,0,0) 76%)',
+            animation: 'vectorHue 20s linear infinite, vectorBreath 10.5s ease-in-out infinite, vectorMorph 16s ease-in-out infinite',
+          }}
+        />
+        <div
+          className="vector-glow-layer vector-glow-layer-inner absolute inset-0"
+          style={{
+            opacity: 0.24,
+            filter: 'blur(56px)',
+            background:
+              'radial-gradient(circle at 28% 22%, rgba(255,255,255,0.16), rgba(59,130,246,0.10) 34%, rgba(0,0,0,0) 58%)',
+            animation: 'vectorHue 20s linear infinite, vectorBreath 10.5s ease-in-out infinite, vectorMorph 13s ease-in-out infinite',
+          }}
+        />
+      </div>
+      <style>{`
+        .vector-glow-layer {
+          border-radius: 42% 58% 55% 45% / 44% 40% 60% 56%;
+        }
+        .vector-glow-layer-outer {
+          border-radius: 46% 54% 52% 48% / 50% 45% 55% 50%;
+        }
+        .vector-glow-layer-inner {
+          border-radius: 48% 52% 46% 54% / 52% 46% 54% 48%;
+        }
+        @keyframes vectorHue {
+          0% { filter: hue-rotate(0deg) saturate(1.15); }
+          100% { filter: hue-rotate(95deg) saturate(1.35); }
+        }
+        @keyframes vectorBreath {
+          0%, 100% { opacity: 0.22; }
+          50% { opacity: 0.34; }
+        }
+        @keyframes vectorMorph {
+          0% { border-radius: 42% 58% 55% 45% / 44% 40% 60% 56%; }
+          33% { border-radius: 52% 48% 43% 57% / 50% 56% 44% 50%; }
+          66% { border-radius: 46% 54% 60% 40% / 44% 50% 50% 56%; }
+          100% { border-radius: 42% 58% 55% 45% / 44% 40% 60% 56%; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .vector-glow-blob { animation: none !important; }
+        }
+      `}</style>
+    </>
   );
 }
 

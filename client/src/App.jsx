@@ -39,6 +39,130 @@ const TOP_NAV_ITEMS = [
   { to: '/chat', label: 'Chat' },
 ];
 
+const AVATAR_BUCKET_CANDIDATES = Array.from(new Set([
+  (import.meta.env.VITE_SUPABASE_AVATAR_BUCKET ? String(import.meta.env.VITE_SUPABASE_AVATAR_BUCKET).trim() : ''),
+  'avatar',
+].filter(Boolean)));
+
+function isDataUrl(value) {
+  return typeof value === 'string' && value.startsWith('data:');
+}
+
+function isHttpUrl(value) {
+  return typeof value === 'string' && /^https?:\/\//i.test(value);
+}
+
+function isGoogleUser(user) {
+  const provider = String(user?.app_metadata?.provider || '').toLowerCase();
+  const providers = Array.isArray(user?.app_metadata?.providers) ? user.app_metadata.providers.map(p => String(p || '').toLowerCase()) : [];
+  if (provider === 'google') return true;
+  if (providers.includes('google')) return true;
+  const identities = Array.isArray(user?.identities) ? user.identities : [];
+  if (identities.some(i => String(i?.provider || '').toLowerCase() === 'google')) return true;
+  return false;
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [head, body] = String(dataUrl || '').split(',');
+  const mime = (head.match(/data:([^;]+);base64/i) || [])[1] || 'application/octet-stream';
+  const bin = atob(body || '');
+  const len = bin.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+async function compressImageToJpegBlob(file, maxSide = 512, quality = 0.86) {
+  const srcDataUrl = await fileToDataUrl(file);
+  const img = await new Promise((resolve, reject) => {
+    const el = new window.Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Failed to load image.'));
+    el.src = srcDataUrl;
+  });
+
+  const w0 = Number(img.width || 1);
+  const h0 = Number(img.height || 1);
+  const scale = Math.min(1, maxSide / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale));
+  const h = Math.max(1, Math.round(h0 * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { blob: file, contentType: String(file.type || 'application/octet-stream') };
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const blob = await new Promise((resolve) => {
+    canvas.toBlob((b) => resolve(b || file), 'image/jpeg', quality);
+  });
+  return { blob, contentType: 'image/jpeg' };
+}
+
+async function getAvatarUrlFromStorage(bucket, objectPath) {
+  if (!supabase || !bucket || !objectPath) return '';
+  try {
+    const signed = await supabase.storage.from(bucket).createSignedUrl(objectPath, 60 * 60 * 24 * 7);
+    if (!signed.error && signed.data?.signedUrl) return signed.data.signedUrl;
+  } catch {}
+  try {
+    const pub = supabase.storage.from(bucket).getPublicUrl(objectPath);
+    return String(pub?.data?.publicUrl || '');
+  } catch {
+    return '';
+  }
+}
+
+async function uploadAvatarToBucket({ userId, blob, contentType }) {
+  if (!supabase || !userId || !blob) throw new Error('Missing upload inputs.');
+  const objectPath = `${userId}/avatar.jpg`;
+  let lastErr = null;
+
+  for (const bucket of AVATAR_BUCKET_CANDIDATES) {
+    try {
+      const { error } = await supabase.storage
+        .from(bucket)
+        .upload(objectPath, blob, { upsert: true, contentType, cacheControl: '3600' });
+      if (!error) {
+        const url = await getAvatarUrlFromStorage(bucket, objectPath);
+        return { bucket, objectPath, url };
+      }
+      lastErr = error;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+
+  const buckets = AVATAR_BUCKET_CANDIDATES.join(', ') || '(none)';
+  let available = '';
+  try {
+    const { data } = await supabase.storage.listBuckets();
+    const names = Array.isArray(data) ? data.map(b => b?.name).filter(Boolean) : [];
+    if (names.length) available = ` Available buckets: ${names.join(', ')}.`;
+  } catch {}
+  let msg = '';
+  if (lastErr && typeof lastErr === 'object') {
+    msg = String(lastErr.message || lastErr.error_description || lastErr.error || lastErr.details || lastErr.hint || '');
+    if (!msg) {
+      try { msg = JSON.stringify(lastErr); } catch { msg = String(lastErr); }
+    }
+  } else {
+    msg = String(lastErr || '');
+  }
+  const fallback = ' Check bucket name and Storage policies (INSERT/UPDATE for authenticated users).';
+  throw new Error(`Avatar upload failed. Buckets tried: ${buckets}.${available}${msg ? ` ${msg}` : fallback}`);
+}
+
 function VectorMark({ className = '' }) {
   return (
     <svg width="28" height="25" viewBox="0 0 28 25" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-hidden="true">
@@ -435,38 +559,7 @@ function TopHeader({ rightRailOpen, onToggleRightRail, currentUser, onUpdateUser
     if (!file) return;
     if (!file.type || !file.type.startsWith('image/')) return;
     if (file.size > 2_000_000) return;
-
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to read image.'));
-      reader.readAsDataURL(file);
-    });
-
-    const compressed = await new Promise((resolve) => {
-      const img = new window.Image();
-      img.onload = () => {
-        const max = 256;
-        const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round((img.width || 1) * scale));
-        const h = Math.max(1, Math.round((img.height || 1) * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(dataUrl);
-        ctx.drawImage(img, 0, 0, w, h);
-        try {
-          resolve(canvas.toDataURL('image/jpeg', 0.82));
-        } catch {
-          resolve(dataUrl);
-        }
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    });
-
-    onUpdateUser?.({ avatarDataUrl: compressed });
+    onUpdateUser?.({ avatarFile: file });
   };
 
   return (
@@ -966,6 +1059,7 @@ function Verified() {
 
 export default function App() {
   const location = useLocation();
+  const navigate = useNavigate();
   const publicPaths = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup' || location.pathname === '/verified';
   const [session, setSession] = useState(null);
   const [sessionReady, setSessionReady] = useState(false);
@@ -974,6 +1068,7 @@ export default function App() {
   const [rightRailOpen, setRightRailOpen] = useState(false);
   const [theme, setTheme] = useState('dark');
   const [currentUser, setCurrentUser] = useState(null);
+  const [currentUserReady, setCurrentUserReady] = useState(false);
   const [profileGateOpen, setProfileGateOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileGateError, setProfileGateError] = useState('');
@@ -993,6 +1088,7 @@ export default function App() {
   const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', confirmText: '', cancelText: '', variant: 'danger' });
   const confirmResolveRef = useRef(null);
   const mainOverflow = location.pathname === '/chat' ? 'lg:overflow-hidden' : 'lg:overflow-y-auto';
+  const oauthOnboard = useMemo(() => new URLSearchParams(location.search).get('onboard') === '1', [location.search]);
 
   toastPushRef.current = (input) => {
     const raw = typeof input === 'string' ? { message: input } : (input && typeof input === 'object' ? input : { message: 'Something went wrong' });
@@ -1092,7 +1188,12 @@ export default function App() {
 
   const refreshCurrentUser = async (s) => {
     const sess = s || session;
-    if (!sess?.user?.id || !supabase) return setCurrentUser(null);
+    setCurrentUserReady(false);
+    if (!sess?.user?.id || !supabase) {
+      setCurrentUser(null);
+      setCurrentUserReady(true);
+      return;
+    }
     const meta = sess.user.user_metadata && typeof sess.user.user_metadata === 'object' ? sess.user.user_metadata : {};
     const metaName = String(meta.full_name || meta.name || '').trim();
     const metaUsername = String(meta.username || '').trim().toLowerCase();
@@ -1131,6 +1232,29 @@ export default function App() {
       data = next || data || null;
     }
 
+    let avatarValue = String(data?.avatar_path || metaAvatar || '').trim();
+    if (isDataUrl(avatarValue)) {
+      try {
+        const blob = dataUrlToBlob(avatarValue);
+        const uploaded = await uploadAvatarToBucket({ userId: sess.user.id, blob, contentType: blob.type || 'image/jpeg' });
+        await supabase.from('profiles').update({ avatar_path: uploaded.objectPath }).eq('user_id', sess.user.id);
+        avatarValue = uploaded.objectPath;
+        data = { ...(data || {}), avatar_path: uploaded.objectPath };
+      } catch {}
+    }
+
+    let avatarUrl = '';
+    if (isDataUrl(avatarValue) || isHttpUrl(avatarValue)) avatarUrl = avatarValue;
+    else if (avatarValue) {
+      for (const bucket of AVATAR_BUCKET_CANDIDATES) {
+        const url = await getAvatarUrlFromStorage(bucket, avatarValue);
+        if (url) {
+          avatarUrl = url;
+          break;
+        }
+      }
+    }
+
     setCurrentUser({
       ...(data || { user_id: sess.user.id }),
       email: sess.user.email || '',
@@ -1141,16 +1265,42 @@ export default function App() {
       college: String(data?.college || metaCollege || ''),
       phone: String(data?.phone || metaPhone || ''),
       bio: String(data?.bio || metaBio || ''),
-      avatarDataUrl: String(data?.avatar_path || metaAvatar || ''),
+      avatarDataUrl: avatarUrl,
     });
+    setCurrentUserReady(true);
   };
 
   const updateCurrentUser = async (patch) => {
     if (!session?.user?.id || !supabase) return;
     const dbPatch = { ...patch };
-    if ('avatarDataUrl' in dbPatch) {
-      dbPatch.avatar_path = dbPatch.avatarDataUrl;
+    const avatarFile = dbPatch.avatarFile;
+    delete dbPatch.avatarFile;
+
+    if (avatarFile) {
+      try {
+        const { blob, contentType } = await compressImageToJpegBlob(avatarFile, 512, 0.86);
+        const uploaded = await uploadAvatarToBucket({ userId: session.user.id, blob, contentType });
+        dbPatch.avatar_path = uploaded.objectPath;
+      } catch (e) {
+        const msg = typeof e === 'object' && e
+          ? String(e.message || e.error_description || e.error || '')
+          : String(e || '');
+        window.vectorToast?.({ variant: 'error', title: 'Avatar upload failed', message: msg || 'Could not upload profile picture.' });
+      }
+    } else if ('avatarDataUrl' in dbPatch) {
+      const next = dbPatch.avatarDataUrl;
       delete dbPatch.avatarDataUrl;
+      if (isDataUrl(next)) {
+        try {
+          const blob = dataUrlToBlob(next);
+          const uploaded = await uploadAvatarToBucket({ userId: session.user.id, blob, contentType: blob.type || 'image/jpeg' });
+          dbPatch.avatar_path = uploaded.objectPath;
+        } catch (e) {
+          dbPatch.avatar_path = next;
+        }
+      } else {
+        dbPatch.avatar_path = next;
+      }
     }
     await supabase.from('profiles').upsert({ user_id: session.user.id, ...dbPatch }, { onConflict: 'user_id' });
     await refreshCurrentUser();
@@ -1168,7 +1318,7 @@ export default function App() {
   }, [location.pathname, session?.user?.id]);
 
   const profileNeedsCompletion = useMemo(() => {
-    if (!sessionReady || !session?.user?.id) return false;
+    if (!sessionReady || !session?.user?.id || !currentUserReady) return false;
     const u = currentUser || {};
     const username = String(u.username || '').trim();
     const name = String(u.name || '').trim();
@@ -1176,11 +1326,22 @@ export default function App() {
     const gender = String(u.gender || '').trim();
     const college = String(u.college || '').trim();
     return !username || !name || !phone || !gender || !college;
-  }, [currentUser, session?.user?.id, sessionReady]);
+  }, [currentUser, currentUserReady, session?.user?.id, sessionReady]);
 
   useEffect(() => {
     if (!sessionReady) return;
     if (!session?.user?.id) {
+      setProfileGateOpen(false);
+      setProfileGateError('');
+      return;
+    }
+    if (!currentUserReady) return;
+    if (!oauthOnboard) {
+      setProfileGateOpen(false);
+      setProfileGateError('');
+      return;
+    }
+    if (!isGoogleUser(session.user)) {
       setProfileGateOpen(false);
       setProfileGateError('');
       return;
@@ -1191,7 +1352,15 @@ export default function App() {
       return;
     }
     setProfileGateOpen(true);
-  }, [profileNeedsCompletion, session?.user?.id, sessionReady]);
+  }, [currentUserReady, oauthOnboard, profileNeedsCompletion, session?.user?.id, sessionReady]);
+
+  useEffect(() => {
+    if (!oauthOnboard) return;
+    if (!sessionReady || !session?.user?.id || !currentUserReady) return;
+    if (!isGoogleUser(session.user) || !profileNeedsCompletion) {
+      navigate(location.pathname, { replace: true });
+    }
+  }, [currentUserReady, location.pathname, navigate, oauthOnboard, profileNeedsCompletion, session?.user?.id, sessionReady]);
 
   useEffect(() => {
     if (!profileGateOpen) return;
@@ -1242,11 +1411,28 @@ export default function App() {
         bio,
       });
       setProfileGateOpen(false);
+      if (oauthOnboard) navigate(location.pathname, { replace: true });
       window.vectorToast?.({ variant: 'success', title: 'Profile saved', message: 'Your account details are updated.' });
     } catch (e) {
       setProfileGateError('Could not save profile. Please try again.');
     }
     setProfileSaving(false);
+  };
+
+  const logoutFromProfileGate = async () => {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (k === 'supabase.auth.token' || k.startsWith('sb-')) keys.push(k);
+      }
+      keys.forEach(k => localStorage.removeItem(k));
+    } catch {}
+    try {
+      await supabase?.auth.signOut();
+    } catch {}
+    window.location.assign('/');
   };
 
   useEffect(() => {
@@ -1415,14 +1601,24 @@ export default function App() {
                 </div>
 
                 <div className="px-5 py-4 border-t border-cockpit-border">
-                  <button
-                    type="button"
-                    onClick={saveProfileGate}
-                    disabled={profileSaving}
-                    className="w-full rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-all duration-200 disabled:opacity-50"
-                  >
-                    {profileSaving ? 'Saving…' : 'Save & Continue'}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={logoutFromProfileGate}
+                      disabled={profileSaving}
+                      className="flex-1 rounded-2xl border border-cockpit-border bg-[rgb(var(--overlay)/0.05)] hover:bg-[rgb(var(--overlay)/0.08)] py-3 text-sm font-semibold text-gray-200 transition-colors disabled:opacity-50"
+                    >
+                      Log out
+                    </button>
+                    <button
+                      type="button"
+                      onClick={saveProfileGate}
+                      disabled={profileSaving}
+                      className="flex-[1.4] rounded-2xl bg-amber-500 text-black py-3 text-sm font-semibold hover:bg-amber-400 transition-all duration-200 disabled:opacity-50"
+                    >
+                      {profileSaving ? 'Saving…' : 'Save & Continue'}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

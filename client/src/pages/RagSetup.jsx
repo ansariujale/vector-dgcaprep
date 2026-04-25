@@ -4,6 +4,7 @@ import {
   ArrowLeft, Loader2, CheckCircle2, XCircle, AlertTriangle, Database,
   RefreshCw, Zap, BookOpen, Terminal, Copy, ExternalLink
 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 
 const API = '/api';
 
@@ -14,18 +15,29 @@ export default function RagSetup() {
   const [loading, setLoading] = useState(true);
   const [indexing, setIndexing] = useState({});
 
+  const authHeaders = async () => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    } catch {
+      return {};
+    }
+  };
+
   const refresh = async () => {
     setLoading(true);
+    const headers = await authHeaders();
     const [health, pdfList] = await Promise.all([
       fetch(`${API}/rag/health`).then(r => r.json()).catch(() => null),
-      fetch(`${API}/pdfs`).then(r => r.json()).catch(() => []),
+      fetch(`${API}/pdfs`, { headers }).then(r => r.json()).catch(() => []),
     ]);
     setStatus(health);
 
     // Get indexing status for each PDF
     const pdfsWithStatus = await Promise.all(
       pdfList.map(async p => {
-        const s = await fetch(`${API}/rag/status/${p.id}`).then(r => r.json()).catch(() => ({ status: 'not_indexed' }));
+        const s = await fetch(`${API}/rag/status/${p.id}`, { headers }).then(r => r.json()).catch(() => ({ status: 'not_indexed' }));
         return { ...p, indexStatus: s };
       })
     );
@@ -37,7 +49,8 @@ export default function RagSetup() {
 
   const indexPdf = async (pdfId) => {
     setIndexing(p => ({ ...p, [pdfId]: true }));
-    const res = await fetch(`${API}/rag/index/${pdfId}`, { method: 'POST' });
+    const headers = await authHeaders();
+    const res = await fetch(`${API}/rag/index/${pdfId}`, { method: 'POST', headers });
     const data = await res.json();
     if (data.error) {
       window.vectorToast?.({ variant: 'error', title: 'Indexing failed', message: data.error });
@@ -46,7 +59,7 @@ export default function RagSetup() {
     }
     // Poll status
     const poll = setInterval(async () => {
-      const s = await fetch(`${API}/rag/status/${pdfId}`).then(r => r.json());
+      const s = await fetch(`${API}/rag/status/${pdfId}`, { headers }).then(r => r.json());
       setPdfs(ps => ps.map(p => p.id === pdfId ? { ...p, indexStatus: s } : p));
       if (s.status === 'completed' || s.status === 'failed') {
         clearInterval(poll);
@@ -64,7 +77,8 @@ export default function RagSetup() {
       variant: 'danger',
     });
     if (!ok) return;
-    await fetch(`${API}/rag/index/${pdfId}`, { method: 'DELETE' });
+    const headers = await authHeaders();
+    await fetch(`${API}/rag/index/${pdfId}`, { method: 'DELETE', headers });
     refresh();
   };
 

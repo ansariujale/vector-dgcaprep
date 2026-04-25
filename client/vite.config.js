@@ -6,7 +6,7 @@ export default defineConfig({
   server: {
     port: 5173,
     host: '0.0.0.0',
-    allowedHosts: ['6b3e-103-172-87-34.ngrok-free.app'],
+    allowedHosts: ['2b0a-103-172-87-34.ngrok-free.app'],
     proxy: {
       '/api': {
         target: 'http://localhost:5001',

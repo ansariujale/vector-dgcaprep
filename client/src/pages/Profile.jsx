@@ -95,6 +95,15 @@ export default function Profile() {
     };
   }, [activeCard]);
 
+  const openPdf = async (pdfId) => {
+    try {
+      const { data } = await supabase?.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      window.open(`${API}/pdfs/${pdfId}/download?token=${encodeURIComponent(token)}`, '_blank', 'noopener,noreferrer');
+    } catch {}
+  };
+
   const toggleSave = async (id) => {
     try {
       await fetch(`${API}/user/save`, {
@@ -319,7 +328,7 @@ export default function Profile() {
         onSave={toggleSave}
         onDelete={deleteCard}
         onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
-        onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+        onOpenPdf={(c) => openPdf(c.pdfId)}
       />
     </div>
   );
@@ -850,7 +859,7 @@ function SavedTab({ cards, onOpen, navigate }) {
               pdfId: card.pdf_id,
             })}
             onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
-            onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+            onOpenPdf={(c) => openPdf(c.pdfId)}
           />
         ))}
       </div>
@@ -893,7 +902,7 @@ function LikedTab({ cards, onOpen, navigate }) {
               pdfId: card.pdf_id,
             })}
             onQuiz={(c) => navigate(`/quiz?topic=${encodeURIComponent(c.title)}&subject=${encodeURIComponent(c.subject)}`)}
-            onOpenPdf={(c) => window.open(`${API}/pdfs/${c.pdfId}/download`, '_blank', 'noopener,noreferrer')}
+            onOpenPdf={(c) => openPdf(c.pdfId)}
           />
         ))}
       </div>

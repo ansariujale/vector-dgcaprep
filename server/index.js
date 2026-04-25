@@ -6,9 +6,14 @@ const errorHandler = require('./middleware/error-handler');
 
 // Initialize database (runs migrations)
 require('./db/database');
+const { isPgConfigured, initPgVectorSchema } = require('./db/pg');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
+
+if (isPgConfigured()) {
+  initPgVectorSchema().catch(() => {});
+}
 
 // Security: CORS with allowed origins
 app.use(cors({

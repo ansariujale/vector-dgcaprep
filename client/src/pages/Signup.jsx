@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, UserPlus, Image, BadgeInfo, Upload, ChevronDown } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../supabaseClient';
 
+const API = '/api';
+
 function InlineSelectMenu({ value, onChange, placeholder, options }) {
   const wrapRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -68,20 +70,23 @@ export default function Signup() {
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
+  const [collegeLoadError, setCollegeLoadError] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
   const [avatarDataUrl, setAvatarDataUrl] = useState('');
   const [bio, setBio] = useState('');
   const [loading, setLoading] = useState(false);
   const avatarInputRef = useRef(null);
 
-  const collegeOptions = useMemo(() => ([
-    '',
-    'IIT Bombay',
-    'IIT Delhi',
-    'NIT Trichy',
-    'BITS Pilani',
-    'Other',
-  ]), []);
+  const [colleges, setColleges] = useState([]);
+
+  const collegeOptions = useMemo(() => {
+    const cleaned = Array.isArray(colleges) ? colleges
+      .map(s => String(s || '').trim())
+      .filter(Boolean)
+      .filter(s => s.toLowerCase() !== 'other')
+      : [];
+    return ['', ...cleaned, 'Other'];
+  }, [colleges]);
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -92,6 +97,26 @@ export default function Signup() {
       if (data?.session) navigate('/app', { replace: true });
     }).catch(() => {});
   }, [navigate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API}/user/colleges`)
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(String(data?.error || 'Failed to load colleges list.'));
+        if (!data || !Array.isArray(data.colleges)) throw new Error('Invalid colleges response.');
+        if (!cancelled) {
+          setColleges(data.colleges);
+          setCollegeLoadError('');
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setCollegeLoadError(String(e?.message || 'Could not load colleges list.'));
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   const step1Ok = useMemo(() => {
     if (fullName.trim().length < 3) return false;
@@ -172,7 +197,7 @@ export default function Signup() {
     if (!isSupabaseConfigured()) return;
     await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin + '/app' },
+      options: { redirectTo: window.location.origin + '/app?onboard=1' },
     });
   };
 
@@ -396,6 +421,9 @@ export default function Signup() {
                   }))}
                 />
               </div>
+              {collegeLoadError && (
+                <p className="text-[11px] text-amber-300/80">{collegeLoadError}</p>
+              )}
             </div>
 
             {college === 'Other' && (
